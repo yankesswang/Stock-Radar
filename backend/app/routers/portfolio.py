@@ -12,6 +12,7 @@ import io
 import json
 import re
 import ssl
+import threading
 import urllib.parse
 import urllib.request
 
@@ -151,11 +152,15 @@ def _fetch_technicals(ticker: str) -> dict | None:
     try:
         hist = pd.DataFrame()
         try:
-            hist = yf.Ticker(ticker.upper()).history(period="1y", auto_adjust=True)
+            # Chart API 比 yfinance history 穩定且快；批次持倉分析時也較不容易撞 crumb 429。
+            hist = _fetch_yahoo_chart_df(ticker, "1y", "1d")
         except Exception:
             pass
         if hist.empty:
-            hist = _fetch_yahoo_chart_df(ticker, "1y", "1d")
+            try:
+                hist = yf.Ticker(ticker.upper()).history(period="1y", auto_adjust=True)
+            except Exception:
+                pass
         if hist.empty or len(hist) < 15:
             return None
         closes  = hist["Close"].dropna().astype(float)
@@ -967,10 +972,24 @@ def _calc_mwr(deposits: list[dict], current_value: float) -> float | None:
     return round(float(r) * 100, 2)
 
 
+_CSV_BOOTSTRAP_LOCK = threading.Lock()
+
+
 def _read_csv() -> pd.DataFrame:
-    """Read the local portfolio.csv (source of truth for edits)."""
+    """Read the local portfolio.csv (source of truth for edits).
+
+    If the cache is missing (fresh checkout, accidental delete), bootstrap it
+    once from Google Sheets instead of failing the whole page.
+    """
     if not _CSV_PATH.exists():
-        raise FileNotFoundError("portfolio.csv not found — click 'Sync from Sheet' first")
+        with _CSV_BOOTSTRAP_LOCK:  # page load fires several csv endpoints at once
+            if not _CSV_PATH.exists():
+                try:
+                    _sync_from_sheets()
+                except Exception as exc:
+                    raise FileNotFoundError(
+                        f"portfolio.csv not found and auto-sync from Google Sheet failed: {exc}"
+                    ) from exc
     return pd.read_csv(_CSV_PATH)
 
 

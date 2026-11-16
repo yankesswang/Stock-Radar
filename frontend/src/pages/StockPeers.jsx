@@ -300,7 +300,7 @@ export default function StockPeers() {
   const im = data?.implied || {};
 
   return (
-    <div className="container animate-fade-in space-y-6 py-10">
+    <div className="container space-y-6 py-10">
       <StockPageHeader
         ticker={ticker}
         meta={data ? (

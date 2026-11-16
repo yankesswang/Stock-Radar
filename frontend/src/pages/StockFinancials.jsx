@@ -22,7 +22,7 @@ export default function StockFinancials() {
     const fin = tabsInfo?.tabs?.financials;
 
     return (
-        <div className="container py-10 space-y-6 animate-fade-in">
+        <div className="container py-6 lg:py-8 space-y-6">
             <StockPageHeader
                 ticker={ticker}
                 meta={fin?.note ? <>{fin.note} · 來源 SEC 申報＋XBRL companyfacts</> : '來源 SEC 申報＋XBRL companyfacts'}

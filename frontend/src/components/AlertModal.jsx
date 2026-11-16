@@ -125,7 +125,7 @@ export default function AlertModal({ ticker, onClose }) {
                       <button
                         key={p}
                         onClick={() => toggleMA(p)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-opacity ${
                           active
                             ? 'bg-[var(--accent-purple)] border-[var(--accent-purple)] text-white'
                             : 'bg-[var(--bg-tertiary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent-purple)]'

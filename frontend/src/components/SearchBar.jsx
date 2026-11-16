@@ -98,7 +98,7 @@ export default function SearchBar() {
         <div className="relative w-full max-w-xl mx-auto" ref={wrapperRef}>
             <div className="relative group">
                 <label htmlFor="home-stock-search" className="sr-only">Search stock ticker</label>
-                <div className="absolute -inset-0.5 bg-gradient-to-r from-[var(--accent-purple)] to-[var(--accent-cyan)] rounded-2xl opacity-0 group-focus-within:opacity-20 blur transition-opacity duration-300" />
+                <div className="absolute -inset-0.5 bg-[var(--color-accent)] rounded-2xl opacity-0 group-focus-within:opacity-20 blur transition-opacity duration-300" />
                 <div className="relative">
                     <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--text-muted)] w-5 h-5" />
                     <input

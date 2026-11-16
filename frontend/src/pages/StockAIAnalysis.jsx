@@ -84,7 +84,7 @@ export default function StockAIAnalysis() {
     useEffect(() => { load(false); }, [ticker]);
 
     if (loading) return (
-        <div className="container py-10 space-y-6 animate-fade-in">
+        <div className="container py-6 lg:py-8 space-y-6">
             <StockPageHeader ticker={ticker} />
             <div className="py-16 flex flex-col items-center gap-3" role="status">
                 <Loader2 className="w-7 h-7 animate-spin text-[var(--accent-purple)]" />
@@ -94,7 +94,7 @@ export default function StockAIAnalysis() {
     );
 
     return (
-        <div className="container py-10 space-y-6 animate-fade-in">
+        <div className="container py-6 lg:py-8 space-y-6">
             <StockPageHeader
                 ticker={ticker}
                 meta={card && (

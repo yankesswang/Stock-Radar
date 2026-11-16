@@ -448,7 +448,7 @@ export default function SignalWatchlist() {
   const toggleExpanded = (t) => setExpandedTicker((cur) => (cur === t ? null : t));
 
   return (
-    <div className="-mt-4 min-h-screen px-3 pb-10 pt-4 sm:px-5" style={{ background: C.bg, color: C.text, fontFamily: "'Fira Sans', sans-serif" }}>
+    <div className="-mt-4 min-h-screen px-3 pb-10 pt-4 sm:px-5" style={{ background: C.bg, color: C.text, fontFamily: "var(--font-body)" }}>
       <div className="mx-auto max-w-6xl space-y-4">
         {/* 決策層的三個切面 —— War Room 的 SIGNAL FEED 是這一頁的摘要版 */}
         <ClusterTabs items={OPS_TABS} active="/signals" theme="ops" className="mt-2 w-fit" />

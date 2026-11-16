@@ -299,7 +299,7 @@ export default function Sectors() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--accent-cyan)] to-[var(--accent-purple)] flex items-center justify-center shadow-lg">
+          <div className="w-9 h-9 rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] flex items-center justify-center shadow-lg">
             <Layers size={18} className="text-white" />
           </div>
           <div>

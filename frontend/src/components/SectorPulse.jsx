@@ -281,7 +281,7 @@ function SectorRow({ item, windowKey, sparkDays, maxAbs, exposure, expanded, onT
         <div className="relative h-2 min-w-[32px] flex-1 rounded-full bg-[rgba(148,163,184,0.12)]">
           <div className="absolute inset-y-[-3px] left-1/2 w-px bg-[rgba(148,163,184,0.5)]" />
           <div
-            className="absolute inset-y-0 rounded-full transition-all duration-300"
+            className="absolute inset-y-0 rounded-full transition-opacity duration-300"
             style={{
               left: pos ? '50%' : `${50 - barW}%`,
               width: `${barW}%`,

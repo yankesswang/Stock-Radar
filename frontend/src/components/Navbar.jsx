@@ -1,7 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'wouter';
 import {
-  TrendingUp,
   PlusCircle,
   Radar,
   Briefcase,
@@ -15,6 +14,8 @@ import {
   Menu,
   X,
   MessageSquare,
+  Waves,
+  Zap,
 } from 'lucide-react';
 import GlobalSearch from './GlobalSearch';
 import ThemeToggle from './ThemeToggle';
@@ -38,8 +39,12 @@ const GROUPS = [
     items: [
       { href: '/macro', label: '市場', icon: Globe2, hint: 'Macro · 板塊 RS',
         match: ['/macro', '/sectors'] },
+      { href: '/live', label: '盤中戰情', icon: Zap, hint: '即時新聞 · 異常漲跌 · 經理人盤中決策',
+        match: ['/live'] },
       { href: '/war-room', label: 'War Room', icon: Radar, hint: '戰情室 · 盤後復盤 · 訊號雷達 · 新聞線／市場日報',
         match: ['/war-room', '/review', '/signals'] },
+      { href: '/options-flow', label: '選擇權大單', icon: Waves, hint: '持倉／觀察名單的大單排行 · 隔日 OI 確認',
+        match: ['/options-flow'] },
       { href: '/earnings', label: '財報', icon: CalendarDays, hint: '行事曆 · 結論 · 論點追蹤',
         match: ['/earnings'] },
       { href: '/compare', label: 'Compare', icon: BarChart3, hint: '同業橫向比較' },
@@ -61,6 +66,8 @@ const GROUPS = [
 export default function Navbar() {
   const [location] = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [openGroup, setOpenGroup] = useState(null);
+  const headerRef = useRef(null);
 
   const isActive = (href, matchPrefix) => {
     if (matchPrefix) return location.startsWith(matchPrefix);
@@ -73,19 +80,35 @@ export default function Navbar() {
   // Close the mobile drawer whenever the route changes (a link was tapped).
   useEffect(() => {
     setMobileOpen(false);
+    setOpenGroup(null);
   }, [location]);
 
+  useEffect(() => {
+    const closeMenus = (event) => {
+      if (event.type === 'keydown' && event.key !== 'Escape') return;
+      if (event.type === 'pointerdown' && headerRef.current?.contains(event.target)) return;
+      setMobileOpen(false);
+      setOpenGroup(null);
+    };
+    document.addEventListener('keydown', closeMenus);
+    document.addEventListener('pointerdown', closeMenus);
+    return () => {
+      document.removeEventListener('keydown', closeMenus);
+      document.removeEventListener('pointerdown', closeMenus);
+    };
+  }, []);
+
   return (
-    <header className="fixed top-4 left-0 right-0 z-50 px-3 lg:px-6">
-      <nav className="glass mx-auto w-full max-w-[1400px] rounded-2xl shadow-[0_16px_32px_rgba(10,11,13,0.08)]">
-        <div className="px-3 py-3 lg:px-5">
-          <div className="flex items-center gap-3 lg:gap-4">
-            <Link href="/" className="flex items-center gap-2.5 cursor-pointer shrink-0 group">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0052ff] to-[#578bfa] flex items-center justify-center shadow-lg shadow-[rgba(0,82,255,0.35)]">
-                <TrendingUp size={16} className="text-white" />
+    <header ref={headerRef} className="fixed inset-x-0 top-0 z-[var(--z-sticky-nav)] border-b border-[var(--color-rule)] bg-[color-mix(in_oklch,var(--color-paper)_94%,transparent)] backdrop-blur-md">
+      <nav className="mx-auto w-full max-w-[1440px]" aria-label="主要導覽">
+        <div className="px-3 py-2.5 lg:px-6">
+          <div className="flex items-center gap-2.5 lg:gap-4">
+            <Link href="/" className="flex shrink-0 cursor-pointer items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] border border-[var(--color-rule-strong)] bg-[var(--color-graphite)] text-[var(--color-accent)]">
+                <Radar size={17} aria-hidden="true" />
               </div>
-              <span className="hidden sm:block text-[15px] font-bold tracking-tight">
-                Stock<span className="text-gradient">Radar</span>
+              <span className="hidden font-[var(--font-display)] text-[15px] font-bold tracking-[-0.03em] sm:block">
+                Stock<span className="text-[var(--color-accent)]">Radar</span>
               </span>
             </Link>
 
@@ -108,7 +131,13 @@ export default function Navbar() {
               ))}
 
               {GROUPS.map((group) => (
-                <NavGroup key={group.label} group={group} itemActive={itemActive} />
+                <NavGroup
+                  key={group.label}
+                  group={group}
+                  itemActive={itemActive}
+                  open={openGroup === group.label}
+                  setOpen={(next) => setOpenGroup(next ? group.label : null)}
+                />
               ))}
             </div>
 
@@ -116,10 +145,10 @@ export default function Navbar() {
 
             <Link
               href="/add-stock"
-              className={`hidden xl:inline-flex shrink-0 items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-semibold cursor-pointer transition-all duration-200 ${
+              className={`hidden xl:inline-flex shrink-0 items-center gap-1.5 px-3.5 py-2 rounded-[var(--radius-control)] border text-sm font-semibold cursor-pointer transition-[transform,opacity] duration-200 ${
                 isActive('/add-stock')
-                  ? 'bg-[#578bfa] text-white shadow-[0_8px_20px_rgba(0,82,255,0.28)]'
-                  : 'bg-[#0052ff] text-white hover:bg-[#578bfa] shadow-[0_8px_18px_rgba(0,82,255,0.2)] hover:shadow-[0_10px_22px_rgba(0,82,255,0.3)]'
+                  ? 'border-[var(--color-accent)] bg-[var(--color-accent-hover)] text-[var(--color-accent-ink)]'
+                  : 'border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:-translate-y-px active:translate-y-0'
               }`}
             >
               <PlusCircle size={14} />
@@ -133,7 +162,8 @@ export default function Navbar() {
               onClick={() => setMobileOpen((v) => !v)}
               aria-label={mobileOpen ? '關閉選單' : '開啟選單'}
               aria-expanded={mobileOpen}
-              className="xl:hidden shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-xl border border-[var(--glass-border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] transition-colors active:bg-[rgba(0,82,255,0.06)]"
+              aria-controls="mobile-navigation"
+              className="xl:hidden shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] text-[var(--color-ink-2)]"
             >
               {mobileOpen ? <X size={18} /> : <Menu size={18} />}
             </button>
@@ -141,7 +171,11 @@ export default function Navbar() {
 
           {/* Mobile drawer */}
           {mobileOpen && (
-            <div className="xl:hidden mt-3 pt-3 border-t border-[var(--glass-border)] flex flex-col gap-1 animate-fade-in">
+            <div
+              id="mobile-navigation"
+              aria-label="行動版導覽"
+              className="mobile-nav-sheet xl:hidden flex flex-col gap-1"
+            >
               {PRIMARY.map((item) => (
                 <MobileLink
                   key={item.href}
@@ -177,10 +211,10 @@ export default function Navbar() {
 
               <Link
                 href="/add-stock"
-                className={`mt-3 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-full text-sm font-semibold cursor-pointer transition-all duration-200 ${
+                className={`mt-3 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-[var(--radius-control)] border border-[var(--color-accent)] text-sm font-semibold cursor-pointer ${
                   isActive('/add-stock')
-                    ? 'bg-[#578bfa] text-white'
-                    : 'bg-[#0052ff] text-white active:bg-[#578bfa]'
+                    ? 'bg-[var(--color-accent-hover)] text-[var(--color-accent-ink)]'
+                    : 'bg-[var(--color-accent)] text-[var(--color-accent-ink)]'
                 }`}
               >
                 <PlusCircle size={14} />
@@ -199,13 +233,13 @@ function MobileLink({ href, active, children, icon: Icon }) {
   return (
     <Link
       href={href}
-      className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium cursor-pointer transition-colors ${
+      className={`flex items-center gap-2.5 rounded-[var(--radius-control)] px-3 py-2.5 text-sm font-medium cursor-pointer ${
         active
-          ? 'bg-[rgba(0,82,255,0.11)] text-[var(--accent-cyan)]'
-          : 'text-[var(--text-secondary)] active:bg-[rgba(0,82,255,0.06)]'
+          ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent-hover)]'
+          : 'text-[var(--color-ink-2)] active:bg-[var(--color-paper-2)]'
       }`}
     >
-      {Icon && <Icon size={15} />}
+      {Icon && <Icon size={15} aria-hidden="true" />}
       {children}
     </Link>
   );
@@ -215,37 +249,42 @@ function NavLink({ href, active, children, icon: Icon }) {
   return (
     <Link
       href={href}
-      className={`inline-flex items-center gap-1.5 rounded-xl font-medium cursor-pointer transition-all duration-200 whitespace-nowrap px-3 py-1.5 text-xs ${
+      className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border font-medium cursor-pointer whitespace-nowrap px-3 py-1.5 text-xs ${
         active
-          ? 'bg-[rgba(0,82,255,0.11)] text-[var(--accent-cyan)] border border-[rgba(0,82,255,0.2)]'
-          : 'text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)] hover:bg-[rgba(0,82,255,0.06)]'
+          ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent-hover)] border-[var(--color-accent)]'
+          : 'text-[var(--color-ink-2)] border-transparent hover:text-[var(--color-ink)] hover:border-[var(--color-rule)]'
       }`}
     >
-      {Icon && <Icon size={12} />}
+      {Icon && <Icon size={12} aria-hidden="true" />}
       {children}
     </Link>
   );
 }
 
 // Hover-opened dropdown (the inner padding bridges button→panel so it stays open).
-function NavGroup({ group, itemActive }) {
+function NavGroup({ group, itemActive, open, setOpen }) {
   const { label, icon: Icon, items } = group;
   const anyActive = items.some(itemActive);
   return (
-    <div className="relative group shrink-0">
+    <div className="relative shrink-0">
       <button
-        className={`inline-flex items-center gap-1.5 rounded-xl font-medium cursor-pointer transition-all duration-200 whitespace-nowrap px-3 py-1.5 text-xs ${
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}
+        className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border font-medium cursor-pointer whitespace-nowrap px-3 py-1.5 text-xs ${
           anyActive
-            ? 'bg-[rgba(0,82,255,0.11)] text-[var(--accent-cyan)] border border-[rgba(0,82,255,0.2)]'
-            : 'text-[var(--text-secondary)] border border-transparent hover:text-[var(--text-primary)] hover:bg-[rgba(0,82,255,0.06)]'
+            ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent-hover)] border-[var(--color-accent)]'
+            : 'text-[var(--color-ink-2)] border-transparent hover:text-[var(--color-ink)] hover:border-[var(--color-rule)]'
         }`}
       >
         {Icon && <Icon size={12} />}
         {label}
-        <ChevronDown size={12} className="opacity-60 transition-transform duration-200 group-hover:rotate-180" />
+        <ChevronDown size={12} className={`opacity-60 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
-      <div className="absolute right-0 top-full pt-2 hidden group-hover:block z-[60]">
-        <div className="min-w-[190px] rounded-xl border border-[var(--glass-border)] bg-[var(--bg-secondary)] shadow-2xl shadow-[rgba(10,11,13,0.22)] p-1.5">
+      {open && <div className="absolute right-0 top-full pt-2 z-[var(--z-dropdown)]">
+        <div role="menu" aria-label={label} className="min-w-[220px] rounded-[var(--radius-card)] border border-[var(--color-rule)] bg-[var(--color-surface)] p-1.5 shadow-[0_1px_2px_var(--card-shadow)]">
           {items.map((it) => {
             const active = itemActive(it);
             const ItemIcon = it.icon;
@@ -253,13 +292,14 @@ function NavGroup({ group, itemActive }) {
               <Link
                 key={it.href}
                 href={it.href}
-                className={`flex items-start gap-2.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
+                role="menuitem"
+                className={`flex items-start gap-2.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-medium cursor-pointer ${
                   active
-                    ? 'bg-[rgba(0,82,255,0.11)] text-[var(--accent-cyan)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(0,82,255,0.06)]'
+                    ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent-hover)]'
+                    : 'text-[var(--color-ink-2)] hover:text-[var(--color-ink)] hover:bg-[var(--color-paper-2)]'
                 }`}
               >
-                {ItemIcon && <ItemIcon size={13} className="mt-0.5 shrink-0" />}
+                {ItemIcon && <ItemIcon size={13} aria-hidden="true" className="mt-0.5 shrink-0" />}
                 <span className="min-w-0">
                   {it.label}
                   {/* 群內有哪幾個分頁，在下拉就說清楚 —— 不然「市場」看不出含板塊 RS */}
@@ -271,7 +311,7 @@ function NavGroup({ group, itemActive }) {
             );
           })}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

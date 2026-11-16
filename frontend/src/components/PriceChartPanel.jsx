@@ -506,7 +506,7 @@ const PanelLabel = ({ children, extra }) => (
 
 const IndicatorButton = ({ k, label, desc, color, on, onToggle }) => (
   <button onClick={() => onToggle(k)}
-    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all ${on ? 'opacity-100' : 'opacity-40 hover:opacity-70'}`}
+    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-opacity ${on ? 'opacity-100' : 'opacity-40 hover:opacity-70'}`}
     style={{ borderColor: on ? color : BORDER, background: on ? `${color}22` : 'transparent', color: on ? color : TEXT }}>
     <span className="w-2 h-2 rounded-full" style={{ background: color }} />
     {label}
@@ -1367,8 +1367,8 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
             <div className="flex gap-1 bg-[var(--bg-tertiary)] border border-[var(--glass-border)] rounded-xl p-1">
               {[{label:'D', value:'day'}, {label:'W', value:'week'}, {label:'M', value:'month'}].map(iv => (
                 <button key={iv.value} onClick={() => setInterval(iv.value)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                    interval === iv.value ? 'bg-[#0052ff] text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(0,82,255,0.07)]'
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-opacity ${
+                    interval === iv.value ? 'bg-[var(--color-accent)] text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(0,82,255,0.07)]'
                   }`}>{iv.label}</button>
               ))}
             </div>
@@ -1376,8 +1376,8 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
             <div className="flex max-w-full gap-1 overflow-x-auto bg-[var(--bg-tertiary)] border border-[var(--glass-border)] rounded-xl p-1">
               {PERIODS.map(p => (
                 <button key={p.value} onClick={() => setPeriod(p.value)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
-                    period === p.value ? 'bg-[#0052ff] text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(0,82,255,0.07)]'
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-opacity ${
+                    period === p.value ? 'bg-[var(--color-accent)] text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(0,82,255,0.07)]'
                   }`}>{p.label}</button>
               ))}
             </div>
@@ -2043,7 +2043,7 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
             <div className="flex flex-wrap gap-1.5 ml-auto">
               {MA_DEFS.map(({ key, label, color, width }) => (
                 <button key={key} onClick={() => toggleMA(key)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all ${showMA[key] ? 'opacity-100' : 'opacity-30'}`}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-opacity ${showMA[key] ? 'opacity-100' : 'opacity-30'}`}
                   style={{ borderColor: showMA[key] ? color : BORDER, background: showMA[key] ? `${color}22` : 'transparent', color }}>
                   <span className="w-4 rounded-full inline-block" style={{ background: color, height: width + 1 }} />
                   {label}

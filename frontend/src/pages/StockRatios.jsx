@@ -127,7 +127,7 @@ export default function StockRatios() {
     const totalMetrics = data.sections.reduce((sum, s) => sum + s.metrics.length, 0);
 
     return (
-        <div className="container py-10 space-y-6 animate-fade-in">
+        <div className="container py-6 lg:py-8 space-y-6">
             <StockPageHeader
                 ticker={ticker}
                 meta={<>{totalMetrics} 項比率 · {data.periods.length} 個會計期間 · 資料日 {data.date}</>}
@@ -211,7 +211,7 @@ export default function StockRatios() {
                                             fill: 'var(--text-secondary)',
                                             fontSize: 11,
                                             fontWeight: 600,
-                                            fontFamily: "'SF Mono', 'Fira Code', monospace",
+                                            fontFamily: 'var(--font-mono)',
                                         }}
                                     />
                                 </Bar>

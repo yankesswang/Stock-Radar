@@ -20,6 +20,8 @@ from .observability import request_context_middleware
 from .security import mutation_is_authorized
 from .routers import stocks, valuations, industries, search, compare, screener, data, metrics_breakdown, statistics, ratios, forecast, dcf, scrape, pe, chart, signals, portfolio, earnings, scheduler, summary, industry_compare, alerts, watchlists, notifications, market, mimi, options, macro, finance_digest, stock_digest, market_news, news, ai_analysis, ai_report, sectors, war_room, opportunities, earnings_notes, segments, financials, stock_chat
 from .routers import tabs
+from .routers import options_flow
+from .routers import intraday
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +39,7 @@ async def lifespan(app: FastAPI):
                 [
                     ("stock-radar-scheduler", scheduler.scheduler_loop),
                     ("stock-radar-notifications", notifications.telegram_notification_loop),
+                    ("stock-radar-intraday", intraday.intraday_loop),
                 ]
             )
     app.state.background_tasks = tasks
@@ -155,6 +158,8 @@ app.include_router(war_room.router,         prefix="/api/war-room",          tag
 app.include_router(opportunities.router,    prefix="/api/opportunities",     tags=["opportunities"])
 app.include_router(stock_chat.router,       prefix="/api/stock-chat",        tags=["stock-chat"])
 app.include_router(tabs.router,             prefix="/api/stocks",            tags=["tabs"])
+app.include_router(options_flow.router,     prefix="/api/options-flow",      tags=["options-flow"])
+app.include_router(intraday.router,         prefix="/api/intraday",          tags=["intraday"])
 
 
 @app.api_route("/api/health", methods=["GET", "HEAD"])

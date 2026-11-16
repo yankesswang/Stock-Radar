@@ -1,5 +1,5 @@
-import { lazy, Suspense } from 'react';
-import { Route, Switch, Redirect, useSearch } from 'wouter';
+import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Route, Switch, Redirect, useLocation, useSearch } from 'wouter';
 import Navbar from './components/Navbar';
 import MacNotifier from './components/MacNotifier';
 import StockChatDock from './components/StockChatDock';
@@ -31,6 +31,8 @@ const MimiWatchlist = lazy(() => import('./pages/MimiWatchlist'));
 const Macro = lazy(() => import('./pages/Macro'));
 const Sectors = lazy(() => import('./pages/Sectors'));
 const StockOptions = lazy(() => import('./pages/StockOptions'));
+const OptionsFlow = lazy(() => import('./pages/OptionsFlow'));
+const LiveDesk = lazy(() => import('./pages/LiveDesk'));
 const StockAIAnalysis = lazy(() => import('./pages/StockAIAnalysis'));
 const StockPeers = lazy(() => import('./pages/StockPeers'));
 import StockEarningsNotes from './pages/StockEarningsNotes';
@@ -52,23 +54,37 @@ function BriefingRedirect() {
 
 function PageLoader() {
   return (
-    <div className="flex items-center justify-center py-32 text-[var(--text-muted)]">
-      <div className="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
+    <div className="container py-6" role="status" aria-live="polite" aria-label="頁面載入中">
+      <div className="route-loader" aria-hidden="true">
+        <div className="route-loader__heading" />
+        <div className="route-loader__meta" />
+        <div className="route-loader__grid">
+          {Array.from({ length: 6 }).map((_, index) => <div key={index} className="route-loader__card" />)}
+        </div>
+      </div>
+      <span className="sr-only">頁面載入中…</span>
     </div>
   );
 }
 
 function App() {
+  const [location] = useLocation();
+  const mainRef = useRef(null);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      mainRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [location]);
+
   return (
-    <div className="relative min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
-      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-        <div className="absolute -top-24 left-1/4 h-72 w-72 rounded-full bg-[rgba(0,82,255,0.14)] blur-3xl" />
-        <div className="absolute bottom-0 right-1/4 h-72 w-72 rounded-full bg-[rgba(87,139,250,0.12)] blur-3xl" />
-      </div>
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">跳到主要內容</a>
       <Navbar />
       <MacNotifier />
       <StockChatDock />
-      <main className="pt-20 pb-8 lg:pt-24">
+      <main ref={mainRef} id="main-content" className="app-main" tabIndex="-1">
         <Suspense fallback={<PageLoader />}>
           <Switch>
             <Route path="/" component={Home} />
@@ -109,6 +125,8 @@ function App() {
             {/* 復盤的完整畫面只有一份，在 /review —— 每日報告不再重畫一次 */}
             <Route path="/ai-report"><Redirect to="/review" /></Route>
             <Route path="/war-room" component={WarRoom} />
+            <Route path="/options-flow" component={OptionsFlow} />
+            <Route path="/live" component={LiveDesk} />
             <Route path="/review" component={PostMarketReview} />
             <Route path="/mimi-watchlist" component={MimiWatchlist} />
             <Route path="/add-stock" component={AddStock} />

@@ -14,8 +14,19 @@ class MutationAuthorizationTests(unittest.TestCase):
     def test_remote_write_is_denied_without_configured_token(self):
         self.assertFalse(self._allowed(host="203.0.113.7"))
 
-    def test_configured_token_is_required_even_on_loopback(self):
-        self.assertFalse(self._allowed(host="127.0.0.1", token="secret"))
+    def test_loopback_write_is_allowed_with_configured_token(self):
+        # Local schedulers/scripts call the API directly; tunnelled traffic is
+        # never loopback because uvicorn resolves X-Forwarded-For.
+        self.assertTrue(self._allowed(host="127.0.0.1", token="secret"))
+
+    def test_remote_write_requires_matching_token(self):
+        self.assertFalse(self._allowed(host="203.0.113.7", token="secret"))
+        self.assertFalse(
+            self._allowed(host="203.0.113.7", token="secret", headers={"x-api-key": "wrong"})
+        )
+        self.assertTrue(
+            self._allowed(host="203.0.113.7", token="secret", headers={"x-api-key": "secret"})
+        )
         self.assertTrue(
             self._allowed(
                 host="203.0.113.7",

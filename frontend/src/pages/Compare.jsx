@@ -298,7 +298,7 @@ function MetricsChart({ columns, tickers }) {
           <button
             key={col.key}
             onClick={() => setSelectedKey(col.key)}
-            className={`px-3 py-1 rounded-full text-xs font-medium transition-all duration-150 border
+            className={`px-3 py-1 rounded-full text-xs font-medium transition-opacity duration-150 border
               ${selectedKey === col.key
                 ? 'bg-[rgba(139,92,246,0.2)] text-[var(--accent-purple)] border-[rgba(139,92,246,0.5)]'
                 : 'text-[var(--text-muted)] border-[var(--glass-border)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.04)]'
@@ -458,7 +458,7 @@ export default function Compare() {
 
       {/* Header */}
       <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--accent-purple)] to-[var(--accent-cyan)] flex items-center justify-center shadow-lg shadow-purple-500/20">
+        <div className="w-9 h-9 rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] flex items-center justify-center shadow-lg shadow-purple-500/20">
           <BarChart3 size={18} className="text-white" />
         </div>
         <div>
@@ -475,7 +475,7 @@ export default function Compare() {
             <button
               key={g.name}
               onClick={() => selectGroup(g.name)}
-              className={`px-3.5 py-1.5 rounded-full text-sm font-medium transition-all duration-200 border
+              className={`px-3.5 py-1.5 rounded-full text-sm font-medium transition-opacity duration-200 border
                 ${activeGroup === g.name
                   ? 'bg-[rgba(139,92,246,0.2)] text-[var(--accent-purple)] border-[rgba(139,92,246,0.5)] shadow-sm shadow-purple-500/20'
                   : 'text-[var(--text-secondary)] border-[var(--glass-border)] hover:text-[var(--text-primary)] hover:border-[rgba(255,255,255,0.2)] hover:bg-[rgba(255,255,255,0.04)]'
@@ -529,7 +529,7 @@ export default function Compare() {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-all duration-200 -mb-px border-b-2
+                className={`px-4 py-2 text-sm font-medium rounded-t-lg transition-opacity duration-200 -mb-px border-b-2
                   ${activeTab === tab.id
                     ? 'text-[var(--accent-purple)] border-[var(--accent-purple)]'
                     : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text-primary)]'

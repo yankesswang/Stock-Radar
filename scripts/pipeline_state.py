@@ -60,8 +60,10 @@ class Stage:
 
 
 STAGES: list[Stage] = [
-    Stage("ai_cards", "🧑‍🍳 AI 持倉卡預產", dt_time(5, 0), (), max_attempts=1,
-          weekdays={0, 1, 2, 3, 4, 5, 6}, owner="launchd"),
+    # 2026-11-14：ai_cards 從 launchd（05:00 stock-digest-portfolio.sh）收回 backend，
+    # 跟 Mimi 同步、持倉快照一起由 scripts/morning_prep.py 做，交易日才跑。
+    Stage("ai_cards", "🧑‍🍳 持倉快照＋AI 持倉卡", dt_time(5, 0), (), max_attempts=2,
+          retry_cooldown_min=15),
     Stage("war_room", "🎖️ 盤後復盤", dt_time(5, 30), ("ai_cards",), max_attempts=2,
           retry_cooldown_min=20),
     Stage("market_scan", "🔭 機會掃描", dt_time(6, 0), ("war_room",), max_attempts=2,
@@ -70,6 +72,9 @@ STAGES: list[Stage] = [
           retry_cooldown_min=10),
     Stage("completeness", "📋 完整性檢查", dt_time(7, 20), ("market_news",), max_attempts=2,
           retry_cooldown_min=15),
+    # 各階段不再各推各的：最後合成一則晨報（scripts/morning_push.py）
+    Stage("morning_push", "☀️ 合併晨報", dt_time(7, 30), ("completeness",), max_attempts=3,
+          retry_cooldown_min=5),
 ]
 STAGE_BY_KEY = {s.key: s for s in STAGES}
 

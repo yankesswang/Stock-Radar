@@ -9,6 +9,7 @@ Runs in the background as an asyncio task (started via FastAPI lifespan)。
   daily report     每天 08:00，各投組的每日體檢報告
   statements       每天 04:00，補抓最舊的損益表／現金流量表（見下）
   prices           每天 05:30，把最新一筆估值快照的現價換成真收盤價（見下）
+  options flow     每天 05:15，選擇權大單掃描（routers/options_flow.py 自己記狀態）
 
 statistics 這步是 2026-09 才補的。在那之前它不在任何排程裡，只能手動跑
 `scripts/scrape_statistics.py`，結果整張表停在兩個月前 —— 同業比較的利潤率、
@@ -504,19 +505,20 @@ async def _do_daily_report_refresh() -> None:
     )
 
 
-def _run_ai_report_sync() -> dict[str, Any]:
+def _run_ai_report_sync(full: bool = False) -> dict[str, Any]:
     """
     批次產生並「快取」所有持倉的 per-stock AI 決策卡。
 
     這不再是獨立推播的日報 —— 卡片只寫入快取（data/ai_analysis/{TICKER}_{date}.json
-    + data/ai_reports/{date}.json 供前端閱覽），供 scripts/daily_analysis.py 收盤分析
-    當作逐股 context 讀取。故 to_obsidian / to_telegram 皆為 False。
+    + data/ai_reports/{date}.json 供前端閱覽），供 scripts/war_room.py 盤後復盤的簡報
+    （「🤖 AI 持倉卡摘要」）與復盤頁逐檔對照。故 to_obsidian / to_telegram 皆為 False。
+    full=False 只重產有動靜的持倉，其餘沿用舊卡（見 ai_report.select_holdings_to_refresh）。
     """
     from .ai_report import generate_ai_portfolio_report
-    return generate_ai_portfolio_report(refresh=False, to_obsidian=False, to_telegram=False)
+    return generate_ai_portfolio_report(refresh=False, to_obsidian=False, to_telegram=False, full=full)
 
 
-async def _do_ai_report_refresh() -> None:
+async def _do_ai_report_refresh(full: bool = False) -> None:
     if _state["ai_report_status"] == "running":
         return
 
@@ -530,7 +532,7 @@ async def _do_ai_report_refresh() -> None:
 
     loop = asyncio.get_event_loop()
     try:
-        result = await loop.run_in_executor(None, _run_ai_report_sync)
+        result = await loop.run_in_executor(None, _run_ai_report_sync, full)
         done = result.get("ok", 0)
         total = result.get("total", 0)
         errors = result.get("errors", [])
@@ -961,8 +963,15 @@ async def scheduler_loop() -> None:
                 _log(f"Statements trigger ({reason}) —— 開始補抓損益/現金流最舊的一批。")
                 asyncio.create_task(_do_statements_refresh())
 
-        # AI 持倉日報不在此自動觸發 —— 由 stock digest 流程（launchd 6:30）呼叫
-        # POST /api/scheduler/ai-report/run 驅動，見 trigger_ai_report_run()。
+        # 選擇權大單掃描：台北 05:15 後每天一次（自己記狀態，見 routers/options_flow.py）
+        try:
+            from . import options_flow as _of
+            _of.scheduled_tick(now)
+        except Exception as exc:
+            _log(f"選擇權大單排程檢查失敗：{exc}")
+
+        # AI 持倉卡不在此自動觸發 —— 由盤後管線第一段 scripts/morning_prep.py 產
+        # （notifications loop，交易日）；手動走 POST /api/scheduler/ai-report/run。
 
 
 # ── API endpoints ─────────────────────────────────────────────────────────────
@@ -1125,9 +1134,13 @@ async def trigger_statements_run(limit: int = STATEMENTS_BATCH_SIZE):
 
 
 @router.post("/ai-report/run")
-async def trigger_ai_report_run():
-    """Manually trigger AI portfolio decision report generation (non-blocking)."""
+async def trigger_ai_report_run(full: bool = False):
+    """觸發 AI 持倉卡預產（非阻塞）。
+
+    預設只重產有動靜的持倉（大漲跌／風險旗標／近期財報／舊卡過期），其餘沿用舊卡；
+    ?full=1 全部重跑（前端手動按鈕）。
+    """
     if _state["ai_report_status"] == "running":
         raise HTTPException(status_code=409, detail="AI report generation already in progress.")
-    asyncio.create_task(_do_ai_report_refresh())
+    asyncio.create_task(_do_ai_report_refresh(full))
     return {"ok": True, "message": "AI portfolio report generation started in background."}

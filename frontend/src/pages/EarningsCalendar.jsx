@@ -132,14 +132,14 @@ export default function EarningsCalendar() {
   }
 
   return (
-    <div className="container py-10 space-y-6 animate-fade-in">
+    <div className="container py-6 lg:py-8 space-y-6">
       {/* 財報三個切面（行事曆／結論／論點）—— 導覽列只留一個「財報」入口 */}
       <ClusterTabs items={EARNINGS_TABS} active="/earnings" />
 
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--accent-purple)] to-[var(--accent-cyan)] flex items-center justify-center shadow-lg">
+          <div className="w-9 h-9 rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] flex items-center justify-center shadow-lg">
             <CalendarDays size={17} className="text-white" />
           </div>
           <div>
@@ -151,7 +151,7 @@ export default function EarningsCalendar() {
         </div>
         <button
           onClick={() => load(true)}
-          className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-all"
+          className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-opacity"
         >
           <RefreshCw size={14} /> Refresh
         </button>
@@ -166,7 +166,7 @@ export default function EarningsCalendar() {
             <div className="flex items-center justify-between mb-4">
               <button
                 onClick={prevMonth}
-                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.06)] transition-all"
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.06)] transition-opacity"
               >
                 <ChevronLeft size={18} />
               </button>
@@ -176,7 +176,7 @@ export default function EarningsCalendar() {
               </div>
               <button
                 onClick={nextMonth}
-                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.06)] transition-all"
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.06)] transition-opacity"
               >
                 <ChevronRight size={18} />
               </button>
@@ -205,7 +205,7 @@ export default function EarningsCalendar() {
                     onClick={() => setSelected(isSelected ? null : { date: cell.iso, events: cell.evs })}
                     disabled={!hasEvs}
                     className={`
-                      relative min-h-[72px] p-1.5 rounded-lg text-left flex flex-col transition-all
+                      relative min-h-[72px] p-1.5 rounded-lg text-left flex flex-col transition-opacity
                       ${isSelected
                         ? 'bg-[rgba(139,92,246,0.2)] ring-1 ring-[var(--accent-purple)]'
                         : hasEvs
@@ -280,7 +280,7 @@ export default function EarningsCalendar() {
                     </p>
                     {items.map(ev => (
                       <Link key={ev.ticker} href={`/stock/${ev.ticker}`}>
-                        <div className="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-[rgba(255,255,255,0.04)] transition-all cursor-pointer group">
+                        <div className="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-[rgba(255,255,255,0.04)] transition-opacity cursor-pointer group">
                           <div>
                             <p className={`text-xs font-bold group-hover:underline ${chipColor(ev.ticker).split(' ')[1]}`}>
                               {ev.ticker}
@@ -336,7 +336,7 @@ function EventCard({ ev }) {
   const chipCls = color.split(' ').slice(0, 2).join(' ');
 
   return (
-    <div className="rounded-xl border border-[var(--glass-border)] p-3 space-y-2 bg-[rgba(255,255,255,0.02)] hover:bg-[rgba(255,255,255,0.04)] transition-all">
+    <div className="rounded-xl border border-[var(--glass-border)] p-3 space-y-2 bg-[rgba(255,255,255,0.02)] hover:bg-[rgba(255,255,255,0.04)] transition-opacity">
       <div className="flex items-start justify-between gap-2">
         <div>
           <Link href={`/stock/${ev.ticker}`}>

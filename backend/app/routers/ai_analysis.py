@@ -106,6 +106,7 @@ def _valuation_context(ticker: str, db: Session) -> tuple[str, dict]:
     if not v:
         return company, {"industry": stock.industry.name if stock.industry else None}
     return company, {
+        "snapshot_date": v.snapshot_date.isoformat() if v.snapshot_date else None,
         "industry": stock.industry.name if stock.industry else None,
         "current_price": v.current_price,
         "pe_median_5y": v.pe_median_5y,
@@ -156,6 +157,14 @@ analysis_bullets 就是分析正文，規則（務必遵守）：
 - 上方資料沒有的東西就不要寫，寧可少一條，也不要生出沒有來源的論點。
 risks 與 catalysts 各 2-4 條。全部用繁體中文。"""
 
+# 每檔都一樣的部分（角色＋輸出格式）放 system prompt；個股資料放 user prompt。
+# 靜態前綴在前、動態資料在後 —— 36 檔連續跑時前綴可以吃 KV cache。
+_CARD_SYSTEM = (
+    "你是 Arthur 的專屬股票分析師，負責對單一持倉做收盤決策分析。"
+    "完全基於使用者提供的 stock-radar 即時資料分析，不要編造數字。\n\n" + _OUTPUT_SCHEMA
+)
+_GENERIC_SYSTEM = "你是 Arthur 的專屬股票分析師。只依使用者提供的資料作答，嚴格照要求的格式輸出，不要編造數字。"
+
 
 def _build_prompt(
     ticker: str,
@@ -168,8 +177,7 @@ def _build_prompt(
 ) -> str:
     now = datetime.now(TAIPEI_TZ).strftime("%Y-%m-%d %H:%M 台北時間")
     L: list[str] = []
-    L.append(f"你是 Arthur 的專屬股票分析師。請針對 {ticker}（{company}）做一份收盤決策分析。")
-    L.append(f"資料時間：{now}。以下是 stock-radar 蒐集到的即時資料，請完全基於這些事實分析，不要編造數字。")
+    L.append(f"請針對 {ticker}（{company}）做一份收盤決策分析。資料時間：{now}。")
     L.append("")
 
     # 大盤背景
@@ -242,14 +250,13 @@ def _build_prompt(
         L.append("- 無新聞")
     L.append("")
 
-    L.append("---")
-    L.append(_OUTPUT_SCHEMA)
+    L.append("依 system prompt 的格式只輸出 JSON。")
     return "\n".join(L)
 
 
 # ── claude 執行 + JSON 解析 ──────────────────────────────────────────────────────
 
-def _run_claude(prompt: str) -> str:
+def _run_claude(prompt: str, system: str = _GENERIC_SYSTEM) -> str:
     """跑一次 claude；額度用罄時 raise ClaudeQuotaExceeded（帶 reset 時間）而不是回垃圾。
 
     以前這裡直接吃 stdout，撞到額度上限時 claude 回的是
@@ -258,7 +265,9 @@ def _run_claude(prompt: str) -> str:
     第一檔就會拿到 reset 時間並中止整批（見 ai_report.run_ai_report）。
     """
     try:
-        return _guard.run(prompt, cwd=str(settings.PROJECT_ROOT), timeout=300).text
+        # 精簡旗標：不帶工具／MCP／skills／CLAUDE.md，前綴從 ~55.8k 降到幾百 token
+        return _guard.run(prompt, cwd=str(settings.PROJECT_ROOT), timeout=300,
+                          extra_args=_guard.oneshot_args(system)).text
     except subprocess.TimeoutExpired as e:
         raise HTTPException(status_code=504, detail="claude 分析超時（>5 分鐘）") from e
     except RuntimeError as e:
@@ -404,7 +413,7 @@ def generate_card(
 
     # 2) 產生決策卡
     prompt = _build_prompt(ticker, company, price, valuation, technicals, news, market)
-    raw = _run_claude(prompt)
+    raw = _run_claude(prompt, system=_CARD_SYSTEM)
     if not raw:
         raise HTTPException(status_code=502, detail="claude 無回應")
     card = _parse_json(raw)

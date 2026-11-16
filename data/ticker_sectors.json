@@ -59,6 +59,14 @@
     "name": "D.R. Horton, Inc.",
     "sector": "Consumer Cyclical"
   },
+  "DHR": {
+    "name": "Danaher Corporation",
+    "sector": "Healthcare"
+  },
+  "FROG": {
+    "name": "JFrog Ltd.",
+    "sector": "Technology"
+  },
   "FSLY": {
     "name": "Fastly, Inc.",
     "sector": "Technology"

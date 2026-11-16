@@ -53,7 +53,7 @@ export default function MarketDetail() {
   ].filter(Boolean).join(' · ');
 
   return (
-    <div className="container py-8 space-y-6 animate-fade-in">
+    <div className="container py-8 space-y-6">
       <Link
         href="/"
         className="inline-flex min-h-[44px] items-center gap-2 text-sm text-[var(--text-meta)] transition-colors duration-200 hover:text-[var(--text-primary)]"

@@ -163,7 +163,7 @@ export default function PortfolioDetail() {
   const selectedSectorValue = selectedSectorHoldings.reduce((s, h) => s + (h.market_value ?? h.cost_basis ?? 0), 0);
 
   return (
-    <div className="container py-10 space-y-6 animate-fade-in">
+    <div className="container py-6 lg:py-8 space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -172,7 +172,7 @@ export default function PortfolioDetail() {
               <ChevronLeft size={18} />
             </button>
           </Link>
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--accent-cyan)] to-[var(--accent-purple)] flex items-center justify-center shadow-lg">
+          <div className="w-9 h-9 rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] flex items-center justify-center shadow-lg">
             <Briefcase size={17} className="text-white" />
           </div>
           <div>
@@ -190,7 +190,7 @@ export default function PortfolioDetail() {
           </button>
           <button
             onClick={() => setAdding(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-[var(--accent-purple)] text-white hover:opacity-90 transition-all shadow-lg shadow-purple-500/20"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-[var(--accent-purple)] text-white hover:opacity-90 transition-opacity shadow-lg shadow-purple-500/20"
           >
             <Plus size={15} /> Add Holding
           </button>
@@ -353,7 +353,7 @@ export default function PortfolioDetail() {
             <button
               onClick={addHolding}
               disabled={!form.ticker.trim() || !form.shares || !form.avg_cost || saving}
-              className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--accent-purple)] text-white hover:opacity-90 disabled:opacity-50 transition-all"
+              className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--accent-purple)] text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
             >
               {saving ? 'Adding…' : 'Add'}
             </button>
@@ -433,10 +433,10 @@ export default function PortfolioDetail() {
                       <td className="px-4 py-2" colSpan={2} />
                       <td className="px-4 py-2">
                         <div className="flex items-center gap-1">
-                          <button onClick={() => saveEdit(h.id)} className="p-1.5 rounded-lg text-[var(--accent-green)] hover:bg-[rgba(16,185,129,0.08)] transition-all">
+                          <button onClick={() => saveEdit(h.id)} className="p-1.5 rounded-lg text-[var(--accent-green)] hover:bg-[rgba(16,185,129,0.08)] transition-opacity">
                             <Check size={13} />
                           </button>
-                          <button onClick={() => setEditId(null)} className="p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[rgba(255,255,255,0.05)] transition-all">
+                          <button onClick={() => setEditId(null)} className="p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[rgba(255,255,255,0.05)] transition-opacity">
                             <X size={13} />
                           </button>
                         </div>
@@ -486,10 +486,10 @@ export default function PortfolioDetail() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button onClick={() => startEdit(h)} className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-cyan)] hover:bg-[rgba(6,182,212,0.08)] transition-all">
+                          <button onClick={() => startEdit(h)} className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-cyan)] hover:bg-[rgba(6,182,212,0.08)] transition-opacity">
                             <Edit2 size={13} />
                           </button>
-                          <button onClick={() => removeHolding(h.id)} className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.08)] transition-all">
+                          <button onClick={() => removeHolding(h.id)} className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.08)] transition-opacity">
                             <Trash2 size={13} />
                           </button>
                         </div>

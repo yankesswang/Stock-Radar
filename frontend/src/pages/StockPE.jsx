@@ -285,7 +285,7 @@ export default function StockPE() {
     ].filter(a => a.value != null);
 
     return (
-        <div className="container py-10 space-y-6 animate-fade-in">
+        <div className="container py-6 lg:py-8 space-y-6">
             <StockPageHeader
                 ticker={ticker}
                 meta={<>來源 fullratio.com · {peData.date}</>}

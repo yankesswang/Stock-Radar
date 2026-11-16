@@ -1220,24 +1220,6 @@ def _alert_pipeline_failure(stage: str, detail: str, *, retry_hint: str = "",
         print(f"[alert] 告警發送也失敗：{exc}")
 
 
-def _sync_external_stages(today: date) -> None:
-    """launchd 擁有的階段（AI 持倉卡）不會自己回報，靠產物存在與否補登。
-
-    沒有這一步，war_room 的前置永遠不會滿足，就退化成純時間排程（05:30 才起跑）。
-    """
-    if pipeline_state is None:
-        return
-    try:
-        if pipeline_state.is_done(today, "ai_cards"):
-            return
-        card = settings.DATA_DIR / "ai_reports" / f"{today.isoformat()}.json"
-        if card.exists():
-            pipeline_state.mark_result(today, "ai_cards", pipeline_state.STATUS_SUCCESS,
-                                       f"launchd 產物存在：{card.name}")
-    except Exception as exc:
-        print(f"[pipeline] 外部階段補登失敗（略過）：{exc}")
-
-
 def _run_pipeline_stage(stage_key: str, *, script: str, args: list[str],
                         timeout: int, label: str,
                         manual_cmd: str | None = None) -> str | None:
@@ -1556,10 +1538,10 @@ def _trigger_daily_analysis_script(seen: dict) -> str | None:
 
     排程由 scripts/pipeline_state 的依賴式工作流決定：AI 持倉卡（launchd）一完成就可起跑，
     最遲 05:30 無論如何都會開始；失敗會依 max_attempts 自動重試（冷卻 20 分鐘），
-    不再「當天永久放棄」。腳本自己處理 Telegram/LINE 發送。
+    不再「當天永久放棄」。--bundle：推播交給最後的 morning_push 合併成一則晨報。
     """
     return _run_pipeline_stage(
-        "war_room", script="war_room.py", args=["--no-obsidian"],
+        "war_room", script="war_room.py", args=["--no-obsidian", "--bundle"],
         # war_room 的 claude 自主蒐集情報（tool-use 多輪）比舊版一次性 prompt 慢，放寬到 40 分鐘
         timeout=2400, label="盤後復盤（war_room）",
     )
@@ -1575,7 +1557,7 @@ def _trigger_market_scan_script(seen: dict) -> str | None:
     ⚠️ 掃描產出的是**研究候選**，不是交易指令——買賣結論只由 war_room 給。
     """
     return _run_pipeline_stage(
-        "market_scan", script="market_scan.py", args=[],
+        "market_scan", script="market_scan.py", args=["--bundle"],
         timeout=2400, label="機會掃描（market_scan）",
     )
 
@@ -1589,7 +1571,7 @@ def _trigger_market_news_script(seen: dict) -> str | None:
     不推 Telegram（要推加 --telegram）。依賴 market_scan 完成，最遲 06:40 起跑。
     """
     return _run_pipeline_stage(
-        "market_news", script="market_news.py", args=[],
+        "market_news", script="market_news.py", args=["--bundle"],
         timeout=1500, label="市場新聞（market_news）",
     )
 
@@ -1601,10 +1583,53 @@ def _trigger_completeness_check(seen: dict) -> str | None:
     data/agent/manifest/{date}.json 與鏡像目錄 _manifest.json（portal 讀後者）。
     """
     return _run_pipeline_stage(
-        "completeness", script="daily_manifest.py", args=["--telegram"],
+        # 不自己推：不完整時由 morning_push 把缺件清單附在合併晨報最後
+        "completeness", script="daily_manifest.py", args=[],
         timeout=300, label="完整性檢查（daily_manifest）",
         manual_cmd="uv run python scripts/daily_manifest.py --telegram",
     )
+
+
+def _trigger_morning_prep(seen: dict) -> str | None:
+    """盤後管線第一段：Mimi 同步 → 持倉快照 → AI 持倉卡（只重產有動靜的）。
+    取代 launchd 的 05:00 stock-digest-portfolio 與 07:00 stock-digest 的前置步驟。"""
+    return _run_pipeline_stage(
+        "ai_cards", script="morning_prep.py", args=[],
+        timeout=2400, label="持倉快照＋AI 持倉卡（morning_prep）",
+    )
+
+
+def _trigger_morning_push(seen: dict) -> str | None:
+    """盤後管線收尾：各階段落地的文字合成一則晨報（Telegram＋LINE 各一次）。"""
+    return _run_pipeline_stage(
+        "morning_push", script="morning_push.py", args=[],
+        timeout=300, label="合併晨報（morning_push）",
+    )
+
+
+# ── 晨報合併：管線日的早上，原本各自推送的訊息改進 morning_bundle ─────────────────
+try:
+    from scripts import morning_bundle as _bundle
+except Exception as _exc:  # pragma: no cover
+    _bundle = None
+    print(f"[morning] morning_bundle 不可用，維持各自推送：{_exc}")
+
+
+def _in_quiet_hours(now: datetime) -> bool:
+    return now.hour >= 23 or now.hour < 7
+
+
+def _bundle_or_send(key: str, text: str, *, entry_id: str | None = None) -> None:
+    """管線日、晨報還沒送：進合併包；其餘時候照舊直接推。"""
+    if _bundle is not None:
+        d = _bundle.morning_date(_taipei_now())
+        if _bundle.accepting(d):
+            if entry_id:
+                _bundle.append(d, key, entry_id, text)
+            else:
+                _bundle.save(d, key, text)
+            return
+    _send_notification_message(text)
 
 
 async def telegram_notification_loop() -> None:
@@ -1612,7 +1637,6 @@ async def telegram_notification_loop() -> None:
         db = SessionLocal()
         try:
             seen = _load_seen()
-            _sync_external_stages(_taipei_now().date())
             portfolio_tickers = _portfolio_tickers()
             earnings = _collect_due_earnings(db, seen, portfolio_tickers)
             portfolio_movers, valuation_movers = _collect_market_movers(db, seen, portfolio_tickers)
@@ -1621,39 +1645,42 @@ async def telegram_notification_loop() -> None:
             message = _compose_digest(earnings, portfolio_movers, valuation_movers)
 
             if message:
-                _send_notification_message(message)
+                now = _taipei_now()
+                if _in_quiet_hours(now):
+                    # 夜間每 5 分鐘一則的異常波動摘要以前全排進靜音佇列、07:00 一次倒出 20 則；
+                    # 管線日改併進合併晨報（同一則摘要只留最新一筆）
+                    _bundle_or_send("overnight", message.split("\n\n", 1)[-1],
+                                    entry_id=now.strftime("%H:%M"))
+                else:
+                    _send_notification_message(message)
                 _mark_digest_seen(seen, earnings, portfolio_movers, valuation_movers)
                 _save_seen(seen)
 
             for report in daily_reports:
-                _send_notification_message(f"StockRadar 收盤通知 {_taipei_now().date().isoformat()}\n\n{report['text']}")
+                # 收盤通知：管線日由合併晨報的「📊 組合收盤」取代（逐檔明細在 portal）；
+                # 非管線日（手動補跑等）才照舊推
+                if _bundle is not None and _bundle.accepting(_bundle.morning_date(_taipei_now())):
+                    print("[morning] 收盤通知併入合併晨報（不另推）")
+                else:
+                    _send_notification_message(f"StockRadar 收盤通知 {_taipei_now().date().isoformat()}\n\n{report['text']}")
                 _mark_seen(seen, report["event_id"])
                 _save_seen(seen)
 
             for report in weekly_reports:
-                _send_notification_message(f"StockRadar 週末復盤 {_iso_week_key(_taipei_now().date())}\n\n{report['text']}")
+                _bundle_or_send("weekly", f"🗓️ 週末復盤 {_iso_week_key(_taipei_now().date())}\n\n{report['text']}")
                 _mark_seen(seen, report["event_id"])
                 _save_seen(seen)
 
-            claude_event_id = _trigger_daily_analysis_script(seen)
-            if claude_event_id:
-                _mark_seen(seen, claude_event_id)
-                _save_seen(seen)
-
-            scan_event_id = _trigger_market_scan_script(seen)
-            if scan_event_id:
-                _mark_seen(seen, scan_event_id)
-                _save_seen(seen)
-
-            news_event_id = _trigger_market_news_script(seen)
-            if news_event_id:
-                _mark_seen(seen, news_event_id)
-                _save_seen(seen)
-
-            manifest_event_id = _trigger_completeness_check(seen)
-            if manifest_event_id:
-                _mark_seen(seen, manifest_event_id)
-                _save_seen(seen)
+            # 盤後管線：subprocess 一跑就是幾十分鐘，丟到 thread 跑 —— 以前直接在 event loop 裡
+            # subprocess.run，整個 backend（單 worker）在 war_room 期間完全不回應，戰情官 curl
+            # 全部卡死，復盤寫「後端離線無法驗證」（2026-11-13、11-14 都是）。
+            for trigger in (_trigger_morning_prep, _trigger_daily_analysis_script,
+                            _trigger_market_scan_script, _trigger_market_news_script,
+                            _trigger_completeness_check, _trigger_morning_push):
+                event_id = await asyncio.to_thread(trigger, seen)
+                if event_id:
+                    _mark_seen(seen, event_id)
+                    _save_seen(seen)
 
         except Exception as exc:
             print(f"[notifications] Telegram notification loop error: {exc}")

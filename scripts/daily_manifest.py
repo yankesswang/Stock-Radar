@@ -166,9 +166,8 @@ def build_manifest(trade_date: date, *, freshness: dict | None = None) -> dict:
                     "🔭 機會掃描", list_field="opportunities"),
         _json_check("market_news", DATA_DIR / "market-news" / f"{ds}.json",
                     "📰 市場新聞", list_field="items", min_items=3),
-        _file_check("digest_market", day_dir / "📊 今日市場報告.md", "📊 今日市場報告"),
-        _file_check("digest_portfolio", day_dir / "📊 Portfolio.md", "📊 Portfolio"),
-        _file_check("digest_stocks", day_dir / "📋 個股與產業.md", "📋 個股與產業"),
+        # 2026-11-14：stock digest 日報（今日市場報告／Portfolio／個股與產業）退役，
+        # 新聞併進 market_news、持倉併進合併晨報，不再列入每日完整性。
         _json_check("ai_cards", DATA_DIR / "ai_reports" / f"{ds}.json", "🧑‍🍳 AI 持倉卡"),
         _vault_notes_check(),
     ]

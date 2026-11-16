@@ -661,7 +661,7 @@ export default function PostMarketReview() {
     setGenStatus('running');
     setError(null);
     try {
-      await axios.post('/api/scheduler/ai-report/run');
+      await axios.post('/api/scheduler/ai-report/run?full=1');  // 手動按＝全部重跑
       pollRef.current = setInterval(async () => {
         try {
           const { data: st } = await axios.get('/api/scheduler/status');

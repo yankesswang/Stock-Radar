@@ -173,7 +173,7 @@ export default function StockDetail() {
     const headerPrice = livePrice ?? (latest.current_price != null ? { price: latest.current_price } : null);
 
     return (
-        <div className="container py-10 space-y-8 animate-fade-in">
+        <div className="container py-6 lg:py-8 space-y-8">
             {/* 標頭與分頁列跟 11 個子頁共用；這頁自己抓了估值歷史與現價，直接餵進去 */}
             <StockPageHeader
                 ticker={ticker}

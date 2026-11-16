@@ -58,7 +58,7 @@ function AlertEditor({ ticker, initial, onSave, onCancel }) {
             <button
               key={p}
               onClick={() => toggleMA(p)}
-              className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-all ${
+              className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-opacity ${
                 mas.includes(p)
                   ? 'bg-[var(--accent-purple)] border-[var(--accent-purple)] text-white'
                   : 'bg-[var(--bg-tertiary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent-purple)]'
@@ -79,7 +79,7 @@ function AlertEditor({ ticker, initial, onSave, onCancel }) {
         </button>
         <button
           onClick={onCancel}
-          className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.06)] transition-all"
+          className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.06)] transition-opacity"
         >
           <X size={13} />
         </button>
@@ -160,11 +160,11 @@ export default function PriceAlerts() {
   ).length;
 
   return (
-    <div className="container py-10 space-y-6 animate-fade-in">
+    <div className="container py-6 lg:py-8 space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--accent-purple)] to-[var(--accent-cyan)] flex items-center justify-center shadow-lg">
+          <div className="w-9 h-9 rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] flex items-center justify-center shadow-lg">
             <Bell size={17} className="text-white" />
           </div>
           <div>
@@ -179,7 +179,7 @@ export default function PriceAlerts() {
           <button
             onClick={checkAll}
             disabled={checking || tickers.length === 0}
-            className="relative flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-[rgba(139,92,246,0.1)] text-[var(--accent-purple)] hover:bg-[rgba(139,92,246,0.18)] transition-all disabled:opacity-50"
+            className="relative flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-[rgba(139,92,246,0.1)] text-[var(--accent-purple)] hover:bg-[rgba(139,92,246,0.18)] transition-opacity disabled:opacity-50"
           >
             {checking
               ? <RefreshCw size={14} className="animate-spin" />
@@ -193,7 +193,7 @@ export default function PriceAlerts() {
           </button>
           <button
             onClick={() => setAddOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-[var(--accent-purple)] text-white hover:opacity-90 transition-all"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-[var(--accent-purple)] text-white hover:opacity-90 transition-opacity"
           >
             <Plus size={14} /> Add Alert
           </button>
@@ -335,7 +335,7 @@ export default function PriceAlerts() {
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => setEditing(isEditing ? null : ticker)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-all ${
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-opacity ${
                             isEditing
                               ? 'border-[var(--accent-purple)] text-[var(--accent-purple)] bg-[rgba(139,92,246,0.1)]'
                               : 'border-[var(--border-color)] text-[var(--text-muted)] hover:border-[var(--accent-purple)] hover:text-[var(--accent-purple)]'
@@ -345,7 +345,7 @@ export default function PriceAlerts() {
                         </button>
                         <button
                           onClick={() => deleteAlert(ticker)}
-                          className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.1)] transition-all"
+                          className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.1)] transition-opacity"
                           title="Remove alert"
                         >
                           <Trash2 size={12} />

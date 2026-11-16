@@ -18,6 +18,7 @@ export default function GlobalSearch() {
   const [query, setQuery]         = useState('');
   const [results, setResults]     = useState([]);
   const [loading, setLoading]     = useState(false);
+  const [error, setError]         = useState('');
   const [open, setOpen]           = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
 
@@ -27,12 +28,21 @@ export default function GlobalSearch() {
 
   // ── Fetch results ────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!debouncedQ) { setResults([]); setLoading(false); return; }
+    if (!debouncedQ) { setResults([]); setLoading(false); setError(''); return undefined; }
+    const controller = new AbortController();
     setLoading(true);
-    axios.get('/api/search', { params: { q: debouncedQ, limit: 8 } })
+    setError('');
+    axios.get('/api/search', { params: { q: debouncedQ, limit: 8 }, signal: controller.signal })
       .then(res => { setResults(res.data); setActiveIdx(-1); })
-      .catch(() => setResults([]))
-      .finally(() => setLoading(false));
+      .catch((requestError) => {
+        if (requestError?.code === 'ERR_CANCELED') return;
+        setResults([]);
+        setError('搜尋服務暫時無法使用，請稍後再試。');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, [debouncedQ]);
 
   // ── Close on outside click ───────────────────────────────────────────────
@@ -85,15 +95,16 @@ export default function GlobalSearch() {
     }
   };
 
-  const showDropdown = open && (loading || results.length > 0 || (debouncedQ && !loading));
+  const showDropdown = open && (loading || error || results.length > 0 || (debouncedQ && !loading));
+  const activeOptionId = activeIdx >= 0 ? `global-search-option-${activeIdx}` : undefined;
 
   return (
     <div ref={containerRef} className="relative w-full sm:w-72">
       {/* Input */}
-      <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all duration-200 ${
+      <div className={`flex min-h-10 items-center gap-2 rounded-[var(--radius-control)] border px-3 py-1.5 ${
         open
-          ? 'border-[var(--accent-cyan)] bg-[var(--bg-secondary)] shadow-lg shadow-[rgba(0,82,255,0.12)]'
-          : 'border-[var(--glass-border)] bg-[var(--field-bg)] hover:border-[rgba(91,97,110,0.35)]'
+          ? 'border-[var(--color-accent)] bg-[var(--color-surface)]'
+          : 'border-[var(--color-rule)] bg-[var(--color-paper-2)] hover:border-[var(--color-rule-strong)]'
       }`}>
         {loading
           ? <Loader2 size={14} className="text-[var(--text-muted)] shrink-0 animate-spin" />
@@ -104,6 +115,13 @@ export default function GlobalSearch() {
           type="text"
           value={query}
           aria-label="Global stock search"
+          role="combobox"
+          aria-expanded={showDropdown}
+          aria-controls="global-search-results"
+          aria-autocomplete="list"
+          aria-activedescendant={activeOptionId}
+          aria-busy={loading}
+          aria-describedby="global-search-status"
           placeholder="Search ticker or company…"
           className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none min-w-0"
           onFocus={() => setOpen(true)}
@@ -113,12 +131,12 @@ export default function GlobalSearch() {
           spellCheck="false"
         />
         {query ? (
-          <button onClick={() => { setQuery(''); setResults([]); inputRef.current?.focus(); }}
-            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors shrink-0">
+          <button type="button" aria-label="清除搜尋" onClick={() => { setQuery(''); setResults([]); setError(''); inputRef.current?.focus(); }}
+            className="-mr-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--color-muted)] hover:bg-[var(--color-paper-3)] hover:text-[var(--color-ink)]">
             <X size={13} />
           </button>
         ) : (
-          <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium text-[var(--text-muted)] border border-[var(--glass-border)] bg-[rgba(255,255,255,0.03)]">
+          <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[var(--radius-control)] text-[10px] font-medium text-[var(--color-muted)] border border-[var(--color-rule)] bg-[var(--color-surface)]">
             ⌘K
           </kbd>
         )}
@@ -126,14 +144,20 @@ export default function GlobalSearch() {
 
       {/* Dropdown */}
       {showDropdown && (
-        <div className="absolute top-full mt-2 left-0 right-0 z-[200] rounded-xl border border-[var(--glass-border)] bg-[var(--bg-secondary)] shadow-2xl shadow-[rgba(10,11,13,0.22)] overflow-hidden animate-fade-in">
+        <div id="global-search-results" role="listbox" aria-label="股票搜尋結果" className="global-search-popover absolute top-full mt-2 left-0 right-0 z-[var(--z-dropdown)] rounded-[var(--radius-card)] border border-[var(--color-rule)] bg-[var(--color-surface)] shadow-[0_1px_2px_var(--card-shadow)] overflow-hidden">
           {loading && (
             <div className="flex items-center justify-center py-6 text-xs text-[var(--text-muted)] gap-2">
               <Loader2 size={14} className="animate-spin" /> Searching…
             </div>
           )}
 
-          {!loading && results.length === 0 && debouncedQ && (
+          {!loading && error && (
+            <div className="flex items-start gap-2 px-4 py-4 text-xs text-[var(--color-negative)]" role="alert">
+              <span>{error}</span>
+            </div>
+          )}
+
+          {!loading && !error && results.length === 0 && debouncedQ && (
             <div className="py-6 text-center text-xs text-[var(--text-muted)]">
               No results for <span className="font-semibold text-[var(--text-primary)]">"{debouncedQ}"</span>
             </div>
@@ -144,22 +168,26 @@ export default function GlobalSearch() {
               {results.map((r, idx) => (
                 <li key={r.ticker}>
                   <button
+                    id={`global-search-option-${idx}`}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === activeIdx}
                     onMouseEnter={() => setActiveIdx(idx)}
                     onMouseDown={(e) => { e.preventDefault(); goTo(r.ticker); }}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors ${
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 text-left ${
                       idx === activeIdx
-                        ? 'bg-[rgba(0,82,255,0.1)]'
-                        : 'hover:bg-[rgba(91,97,110,0.08)]'
+                        ? 'bg-[var(--color-accent-soft)]'
+                        : 'hover:bg-[var(--color-paper-2)]'
                     }`}
                   >
                     {/* Ticker badge */}
-                    <div className="shrink-0 w-10 h-10 rounded-lg bg-gradient-to-br from-[#0052ff] to-[#578bfa] flex items-center justify-center">
-                      <TrendingUp size={14} className="text-white" />
+                    <div className="shrink-0 w-10 h-10 rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-graphite)] flex items-center justify-center">
+                      <TrendingUp size={14} className="text-[var(--color-accent)]" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-sm font-mono text-[var(--text-primary)]">{r.ticker}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[rgba(0,82,255,0.08)] text-[var(--text-muted)] font-medium truncate max-w-[120px]">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-[var(--radius-control)] bg-[var(--color-paper-2)] text-[var(--color-muted)] font-medium truncate max-w-[120px]">
                           {r.industry}
                         </span>
                       </div>
@@ -174,23 +202,26 @@ export default function GlobalSearch() {
 
           {/* Footer hint */}
           {!loading && results.length > 0 && (
-            <div className="flex items-center gap-3 px-3 py-2 border-t border-[var(--glass-border)] bg-[rgba(255,255,255,0.015)]">
+            <div className="flex items-center gap-3 px-3 py-2 border-t border-[var(--color-rule)] bg-[var(--color-paper-2)]">
               <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1">
-                <kbd className="px-1 py-0.5 rounded border border-[var(--glass-border)] bg-[rgba(255,255,255,0.04)] font-mono">↑↓</kbd>
+                <kbd className="px-1 py-0.5 rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] font-mono">↑↓</kbd>
                 navigate
               </span>
               <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1">
-                <kbd className="px-1 py-0.5 rounded border border-[var(--glass-border)] bg-[rgba(255,255,255,0.04)] font-mono">↵</kbd>
+                <kbd className="px-1 py-0.5 rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] font-mono">↵</kbd>
                 open
               </span>
               <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1">
-                <kbd className="px-1 py-0.5 rounded border border-[var(--glass-border)] bg-[rgba(255,255,255,0.04)] font-mono">esc</kbd>
+                <kbd className="px-1 py-0.5 rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] font-mono">esc</kbd>
                 close
               </span>
             </div>
           )}
         </div>
       )}
+      <span id="global-search-status" className="sr-only" aria-live="polite">
+        {loading ? '搜尋中' : error || (debouncedQ ? `找到 ${results.length} 筆結果` : '')}
+      </span>
     </div>
   );
 }

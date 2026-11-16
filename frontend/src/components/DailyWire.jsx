@@ -118,7 +118,7 @@ function NewsRow({ item, index, heldTickers }) {
             target="_blank"
             rel="noreferrer"
             title={primary.title || item.title}
-            className="wr-news-link inline-flex items-center gap-1.5 border px-2 py-1 font-bold uppercase tracking-wider transition-all duration-200"
+            className="wr-news-link inline-flex items-center gap-1.5 border px-2 py-1 font-bold uppercase tracking-wider transition-opacity duration-200"
             style={{ borderColor: `${alpha(C.accent, 0.4)}`, color: C.accent, background: `${alpha(C.accent, 0.063)}` }}
           >
             <ExternalLink size={12} /> 原文 · {primary.source || item.source || '連結'}
@@ -150,7 +150,7 @@ function NewsRow({ item, index, heldTickers }) {
                     href={src.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="wr-news-link ml-1 inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider transition-all duration-200"
+                    className="wr-news-link ml-1 inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider transition-opacity duration-200"
                     style={{ borderColor: `${alpha(C.accent, 0.4)}`, color: C.accent, background: `${alpha(C.accent, 0.063)}` }}
                   >
                     <ExternalLink size={10} /> {src.source || '原文'}

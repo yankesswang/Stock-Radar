@@ -436,7 +436,7 @@ export default function StockSegments() {
     if (loading) {
         // 骨架而不是置中 spinner：高度接近實際版面，資料到位時不會整個跳動
         return (
-            <div className="container py-10 space-y-6" aria-busy="true" aria-live="polite">
+            <div className="container py-6 lg:py-8 space-y-6" aria-busy="true" aria-live="polite">
                 <div className="sr-only">載入分部門資料中</div>
                 <StockPageHeader ticker={ticker} />
                 <div className="flex gap-2 mb-4">
@@ -465,7 +465,7 @@ export default function StockSegments() {
         : { width: 140, chars: 20, pad: { left: 44, right: 48 } };
 
     return (
-        <div className="container py-10 animate-fade-in">
+        <div className="container py-6 lg:py-8">
             <StockPageHeader
                 ticker={ticker}
                 meta={

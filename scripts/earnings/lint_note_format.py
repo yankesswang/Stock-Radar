@@ -6,6 +6,12 @@
 （72 條列、19 段落）完全兩個樣子。SKILL 原本只寫「條列式」三個字，LLM 不當回事，
 所以把規則量化成這支腳本能判的東西，寫完必跑，FAIL 就重排。
 
+新增 editorial: synthesis-v2：以十面向結構覆蓋 C2 驗收完整性，篇幅 R3 僅提醒。
+這不是語意/事實驗證，來源與推算仍須核對。舊 synthesis-v1 維持原規則。
+
+新增 editorial: synthesis-v1：保留 analyst-v2 結構、附件、長段落與來源規則，
+以 R2 的篇幅/條列/表格/嵌圖上限取代 R1/L1 的條列比例與引導句下限。
+
 規則（對應 SKILL 格式鐵律 1a 到 1e）：
   S1  30 秒結論 callout 每一點獨立一行 `> - `，一行不超過 SUMMARY_MAX 字
   P1  非條列的純段落超過 PROSE_MAX 字 WARN、超過 PROSE_HARD 字 FAIL；
@@ -47,6 +53,8 @@ import json
 import pathlib
 import re
 import sys
+
+import report_coverage
 
 SUMMARY_MAX = 90          # 30 秒結論單行上限（FAIL）
 PROSE_MAX = 120           # 純段落超過就 WARN
@@ -219,6 +227,11 @@ def _lint_v2(lines: list[str], offset: int, add) -> None:
 def lint(path: pathlib.Path) -> dict:
     text = path.read_text(encoding="utf-8")
     lines, offset = strip_frontmatter(text)
+    profile_match = re.search(r"^editorial:\s*(synthesis-v[12])\s*$", text, flags=re.M)
+    profile = profile_match[1] if profile_match else None
+    synthesis = profile is not None
+    coverage = []
+    prose_fix = "拆成短段落；只有並列事項改條列" if synthesis else "改成條列（一點一件事）"
     issues: list[dict] = []
     n_bullet = n_prose = 0
     n_lead_checked = n_lead_ok = 0
@@ -300,7 +313,7 @@ def lint(path: pathlib.Path) -> dict:
                 n_lead_checked += 1
                 if _has_lead(s):
                     n_lead_ok += 1
-                else:
+                elif not synthesis:
                     add("L1", ln, f"條列沒有重點引導（開頭先給 6 到 {LEAD_MAX} 字的判斷句再接「：」）：{s[:30]}…", "WARN")
             continue
 
@@ -308,9 +321,9 @@ def lint(path: pathlib.Path) -> dict:
         n_prose += 1
         w = width(s)
         if w > PROSE_HARD:
-            add("P1", ln, f"純段落 {w} 字，硬上限 {PROSE_HARD}，改成條列（一點一件事）")
+            add("P1", ln, f"純段落 {w} 字，硬上限 {PROSE_HARD}，{prose_fix}")
         elif w > PROSE_MAX:
-            add("P1", ln, f"純段落 {w} 字，上限 {PROSE_MAX}，改成條列（一點一件事）", "WARN")
+            add("P1", ln, f"純段落 {w} 字，上限 {PROSE_MAX}，{prose_fix}", "WARN")
         for pat in _ENUM:
             if pat.search(s):
                 add("E1", ln, "段落裡「第一／第二／第三」串在一起，改成條列")
@@ -327,14 +340,14 @@ def lint(path: pathlib.Path) -> dict:
             "WARN" if legacy else "FAIL")
     long_prose = [x for x in issues if x["rule"] == "P1"]
     if len(long_prose) > PROSE_LONG_ALLOWED:
-        add("P1", 0, f"超過 {PROSE_MAX} 字的純段落有 {len(long_prose)} 段，全篇最多容許 {PROSE_LONG_ALLOWED} 段，其餘改條列")
+        add("P1", 0, f"超過 {PROSE_MAX} 字的純段落有 {len(long_prose)} 段，全篇最多容許 {PROSE_LONG_ALLOWED} 段，{prose_fix}")
     total = n_bullet + n_prose
     ratio = (n_bullet / total) if total else 1.0
-    if total >= 10 and ratio < BULLET_RATIO_MIN:
+    if not synthesis and total >= 10 and ratio < BULLET_RATIO_MIN:
         add("R1", 0, f"條列佔比 {ratio:.0%}（{n_bullet} 條列／{n_prose} 段落），下限 {BULLET_RATIO_MIN:.0%}，說明文字要改寫成條列")
 
     lead_ratio = (n_lead_ok / n_lead_checked) if n_lead_checked else 1.0
-    if n_lead_checked >= 10 and lead_ratio < LEAD_RATIO_MIN:
+    if not synthesis and n_lead_checked >= 10 and lead_ratio < LEAD_RATIO_MIN:
         add("L1", 0, f"有重點引導的條列只佔 {lead_ratio:.0%}（{n_lead_ok}/{n_lead_checked}），下限 {LEAD_RATIO_MIN:.0%}：每一點開頭先寫結論，不是把句子切行")
     for term, n in sorted(term_counts.items(), key=lambda kv: -kv[1]):
         if n >= TERM_FAIL_COUNT:
@@ -345,9 +358,47 @@ def lint(path: pathlib.Path) -> dict:
     if re.search(r"^format:\s*analyst-v2\s*$", text, flags=re.M):
         _lint_v2(lines, offset, add)
 
+    if synthesis:
+        main = re.split(r"^## (?:相關筆記|資料來源|來源|參考|附件)", body_text, maxsplit=1, flags=re.M)[0]
+        cjk = len(re.findall(r"[\u4e00-\u9fff]", main))
+        bullets = len(re.findall(r"^\s*(?:>\s*)?[-*] ", main, flags=re.M))
+        tables = re.findall(r"(?:^\|.*\|[ \t]*\n){2,}", main, flags=re.M)
+        data_rows = sum(max(0, len(t.strip().splitlines()) - 2) for t in tables)
+        images = len(re.findall(r"!\[\[[^\]]+\.(?:png|jpg|jpeg)(?:\|[^\]]*)?\]\]", main, re.I))
+        limits = [("中文字", cjk, 3200), ("條列", bullets, 25),
+                  ("表格", len(tables), 3), ("表格資料列", data_rows, 20), ("嵌圖", images, 3)]
+        if profile == 'synthesis-v2':
+            # Completeness comes first. Length/density are review signals, not
+            # reasons to delete material that can change the investment thesis.
+            limits = [("中文字", cjk, 6500), ("條列", bullets, 60),
+                      ("表格", len(tables), 8), ("表格資料列", data_rows, 70), ("嵌圖", images, 6)]
+            if cjk < 3000:
+                add("R3", 0, f"正文僅 {cjk} 個中文字，檢查成長/展望/推演是否過薄；勿補套話湊字數", "WARN")
+            if total >= 10 and ratio < 0.60:
+                add("R4", 0, f"列點佔比 {ratio:.0%}，使用者偏好列點為主；將主題分組並用子項保留證據，不刪分析", "WARN")
+            if re.search(r"^ {4,}[-*] ", main, flags=re.M):
+                add("R4", 0, "列點超過兩層，檢查能否合併為主項與證據子項", "WARN")
+            # Evidence sub-items are intentional; density review counts primary
+            # items so adding readable hierarchy is not itself penalized.
+            limits = [(name, len(re.findall(r"^(?:>\s*)?[-*] ", main, re.M)), limit)
+                      if name == "條列" else (name, value, limit)
+                      for name, value, limit in limits]
+            coverage = report_coverage.check(text)
+            for topic in coverage:
+                if topic['status'] != 'present':
+                    add("C2", 0, f"缺少或過薄的分析面向：{topic['topic']}；需指定小節與實質分析，資料不足也須解釋影響")
+        for name, value, limit in limits:
+            if value > limit:
+                if profile == 'synthesis-v2':
+                    add("R3", 0, f"正文{name} {value}，超過編輯參考 {limit}；檢查重複，保留會改變判斷的證據", "WARN")
+                else:
+                    add("R2", 0, f"綜合分析主文{name} {value}，上限 {limit}；刪除重複與非核心內容")
+
     fails = [x for x in issues if x["severity"] == "FAIL"]
     return {
         "path": str(path),
+        "editorial_profile": profile,
+        "structural_coverage": coverage,
         "ticker": path.parent.parent.name if path.parent.parent != path.parent else "",
         "bullets": n_bullet,
         "prose": n_prose,

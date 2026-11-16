@@ -92,7 +92,7 @@ export default function StockForecast() {
         : 0;
 
     return (
-        <div className="container py-10 space-y-8 animate-fade-in">
+        <div className="container py-6 lg:py-8 space-y-8">
             <StockPageHeader
                 ticker={ticker}
                 meta={<>{totalAnalysts} 位分析師覆蓋 · 資料日 {data.date}</>}
@@ -195,7 +195,7 @@ export default function StockForecast() {
                                                 </div>
                                                 <div className="h-2 rounded-full bg-[rgba(255,255,255,0.04)] overflow-hidden">
                                                     <div
-                                                        className="h-full rounded-full transition-all duration-500"
+                                                        className="h-full rounded-full transition-opacity duration-500"
                                                         style={{ width: `${pct}%`, background: color, opacity: 0.8 }}
                                                     />
                                                 </div>

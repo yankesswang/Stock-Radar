@@ -28,6 +28,14 @@ import re
 import sqlite3
 from datetime import datetime
 
+import sys
+# 全系統共用的 claude 精簡旗標（Arthur_App/scripts/lib/claude_guard.py）
+_GUARD_LIB = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "lib"
+if str(_GUARD_LIB) not in sys.path:
+    sys.path.insert(0, str(_GUARD_LIB))
+import claude_guard as _guard  # noqa: E402
+
+
 DB = pathlib.Path(__file__).parents[2] / "data" / "earnings_registry.db"
 MIRROR = pathlib.Path(os.environ.get(
     "EARNINGS_NOTES_DIR", "~/.arthur-digest/earnings_notes/vault-mirror")).expanduser()
@@ -390,7 +398,8 @@ def llm_backfill(rows: list[dict], verbose: bool = True) -> int:
             print(f"  [{i}/{len(todo)}] {r['ticker']} {r['quarter']} …", end="", flush=True)
         try:
             out = subprocess.run(
-                ["claude", "-p", LLM_PROMPT % r["conclusion_md"][:6000]],
+                ["claude", "-p", LLM_PROMPT % r["conclusion_md"][:6000],
+                 *_guard.oneshot_args("你是財報筆記結構化助手。只依提供的內容作答，嚴格照要求的 JSON 格式輸出。")],
                 capture_output=True, text=True, timeout=180)
         except (OSError, subprocess.TimeoutExpired) as e:
             print(f" 失敗（{type(e).__name__}）")

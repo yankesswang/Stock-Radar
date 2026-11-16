@@ -37,11 +37,11 @@ export default function PortfolioList() {
   };
 
   return (
-    <div className="container py-10 space-y-6 animate-fade-in">
+    <div className="container py-6 lg:py-8 space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--accent-cyan)] to-[var(--accent-purple)] flex items-center justify-center shadow-lg">
+          <div className="w-9 h-9 rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] flex items-center justify-center shadow-lg">
             <Briefcase size={17} className="text-white" />
           </div>
           <div>
@@ -51,7 +51,7 @@ export default function PortfolioList() {
         </div>
         <button
           onClick={() => setCreating(true)}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-[var(--accent-purple)] text-white hover:opacity-90 transition-all shadow-lg shadow-purple-500/20"
+          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-[var(--accent-purple)] text-white hover:opacity-90 transition-opacity shadow-lg shadow-purple-500/20"
         >
           <Plus size={15} /> New Portfolio
         </button>
@@ -80,7 +80,7 @@ export default function PortfolioList() {
           />
           <div className="flex gap-2">
             <button onClick={create} disabled={!name.trim() || saving}
-              className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--accent-purple)] text-white hover:opacity-90 disabled:opacity-50 transition-all">
+              className="px-4 py-2 rounded-lg text-sm font-semibold bg-[var(--accent-purple)] text-white hover:opacity-90 disabled:opacity-50 transition-opacity">
               {saving ? 'Creating…' : 'Create'}
             </button>
             <button onClick={() => { setCreating(false); setName(''); setDesc(''); }}
@@ -115,15 +115,15 @@ export default function PortfolioList() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {portfolios.map(p => (
             <Link key={p.id} href={`/portfolio/${p.id}`}>
-              <div className="card p-5 cursor-pointer hover:border-[rgba(139,92,246,0.3)] hover:shadow-lg hover:shadow-purple-500/5 transition-all group">
+              <div className="card p-5 cursor-pointer hover:border-[rgba(139,92,246,0.3)] hover:shadow-lg hover:shadow-purple-500/5 transition-opacity group">
                 <div className="flex items-start justify-between mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--accent-cyan)] to-[var(--accent-purple)] flex items-center justify-center shadow-md">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] flex items-center justify-center shadow-md">
                     <Briefcase size={16} className="text-white" />
                   </div>
                   <div className="flex items-center gap-1">
                     <button
                       onClick={e => remove(e, p.id)}
-                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.08)] transition-all opacity-0 group-hover:opacity-100"
+                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.08)] transition-opacity opacity-0 group-hover:opacity-100"
                     >
                       <Trash2 size={14} />
                     </button>

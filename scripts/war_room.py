@@ -84,6 +84,13 @@ from src.analysis.vault_notes import (
 
 TAIPEI_TZ = ZoneInfo("Asia/Taipei")
 AGENT_DIR = PROJECT_ROOT / "agent"           # claude 的工作目錄（含 CLAUDE.md）
+AI_REPORT_DIR = PROJECT_ROOT / "data" / "ai_reports"
+
+# 全系統共用的 claude 精簡旗標（Arthur_App/scripts/lib/claude_guard.py）
+_GUARD_LIB = PROJECT_ROOT.parent / "scripts" / "lib"
+if str(_GUARD_LIB) not in sys.path:
+    sys.path.insert(0, str(_GUARD_LIB))
+import claude_guard as _guard  # noqa: E402
 BACKEND_BASE = "http://127.0.0.1:6000"
 OPP_DIR = PROJECT_ROOT / "data" / "agent" / "opportunities"
 # launchd 服務寫不進 ~/Documents（TCC），完整復盤永遠先落地鏡像目錄；
@@ -417,6 +424,35 @@ def _backend_alive() -> bool:
 
 # ── 今日簡報組裝（目標 <8k chars）────────────────────────────────────────────────
 
+def build_ai_cards_section(analysis_date: date) -> list[str]:
+    """05:00 預產的逐檔 AI 卡 → 一檔一行摘要，直接進簡報。
+
+    以前卡片只在 SOP 裡「可以 curl 對照」，戰情官多半又自己把同一批持倉的技術面／
+    估值／新聞查一遍。現在把結論放進簡報，深挖時只需要補卡片沒有的東西。
+    """
+    path = AI_REPORT_DIR / f"{analysis_date.isoformat()}.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ["## 🤖 AI 持倉卡摘要", "- （今日沒有預產的 AI 卡；需要時 curl /api/stocks/{t}/ai-analysis）", ""]
+    cards = data.get("cards") or []
+    if not cards:
+        return []
+    regen = data.get("regenerated") or {}
+    out = ["## 🤖 AI 持倉卡摘要（05:00 預產；技術面＋估值＋新聞的單檔結論）",
+           "> 今日重產的標 🆕（附原因）；其餘沿用舊卡、標卡片日期——沒動靜所以沒重跑。",
+           "> 卡片已涵蓋的技術面／估值不必再 curl 一次，深挖時補卡片沒有的（催化劑、盤後消息、同業）。"]
+    for c in cards:
+        t = c.get("ticker", "?")
+        tag = f"🆕{regen[t]}" if t in regen else f"沿用{c.get('card_date') or (c.get('generated_at') or '')[:10]}"
+        summ = (c.get("summary") or "").replace("\n", " ")[:70]
+        stop = c.get("stop_loss")
+        out.append(f"- {t}｜{c.get('score', '—')}分 {c.get('rating', '—')}｜{c.get('action', '—')}"
+                   + (f"｜停損 {stop}" if stop else "") + f"｜{tag}｜{summ}")
+    out.append("")
+    return out
+
+
 def build_briefing(
     analysis_date: date,
     market_data: dict,
@@ -434,6 +470,7 @@ def build_briefing(
     exec_lines: list[str] | None = None,
     risk_lines: list[str] | None = None,
     risk: dict | None = None,
+    options_flow_lines: list[str] | None = None,
 ) -> str:
     """組一份精簡的作戰簡報，讓 claude 當作深挖的起點（不是最終答案）。"""
     now_str = datetime.now(TAIPEI_TZ).strftime("%Y-%m-%d %H:%M 台北時間")
@@ -554,6 +591,10 @@ def build_briefing(
             L(f"- {t}｜{pname}｜{w_str}{over}｜今日{d_str}｜累計{r_str}｜{p_str}｜{mimi_bit}")
         L()
 
+    # ── AI 持倉卡摘要（05:00 預產）────────────────────────────────────────────
+    for line in build_ai_cards_section(analysis_date):
+        L(line)
+
     # ── 財報日曆（持倉＋Mimi 觀察名單）──────────────────────────────────────────
     all_held = {
         h.get("ticker", "")
@@ -568,6 +609,18 @@ def build_briefing(
     # ── 組合層風險（主題曝險／停損群聚／財報群聚）────────────────────────────────
     for line in (risk_lines or []):
         L(line)
+
+    # ── 選擇權大單（持倉）──────────────────────────────────────────────────────
+    for line in (options_flow_lines or []):
+        L(line)
+
+    # ── 昨夜盤中決策（src/intraday）────────────────────────────────────────────
+    try:
+        from src.intraday.agent import render_overnight_section
+        for line in render_overnight_section():
+            L(line)
+    except Exception as exc:
+        L(f"> （昨夜盤中決策讀取失敗：{exc}）")
 
     # ── 風險旗標 ───────────────────────────────────────────────────────────────
     any_flag = any(risk_flags_by_portfolio.get(p) for p in portfolio_names)
@@ -655,9 +708,10 @@ def build_briefing(
     L("---")
     L("## 🎯 你的任務")
     L("你是投資戰情官。以上只是**起點簡報**，不是最終答案。")
-    L("請依 `agent/CLAUDE.md` 的資訊蒐集 SOP：")
+    L("請依 system prompt（戰情官 SOP）的資訊蒐集流程：")
     L("1. 從上表挑出 3-6 檔「值得深挖」的標的（大漲大跌／接近觸發價／有財報催化）。")
-    L("2. 對深挖標的用 `curl -s http://127.0.0.1:6000/api/...` 查技術面、新聞、估值。")
+    L("2. 對深挖標的用 `curl -s http://127.0.0.1:6000/api/...` 補「🤖 AI 持倉卡摘要」沒有的資訊；")
+    L("   卡片已給的技術面／估值結論不要重查（沿用舊卡且今天有大動作的才需要重新確認）。")
     L("   **財報日一律以上面「📅 財報日曆」為準**：不在表上就是近期沒有財報，"
       "不准從新聞標題（「Q4 財報前…」）反推日期，也不准說「財報即將公布」。")
     L("3. 用 WebSearch 查當日重大市場新聞與各標的催化劑。")
@@ -674,11 +728,16 @@ def build_briefing(
     L("8. **對照「🧠 我的觀點庫」**：我寫過的持倉，深挖後要明講原始論點**還成不成立**——")
     L("   當時的停損位還適用嗎、當時列的催化劑兌現了沒、當時的疑慮解除了沒。論點被推翻")
     L("   卻還在持倉，是要優先講的事；我沒寫過的持倉就說沒有原始論點可對照，不要編。")
+    L("8b. **「🐋 選擇權大單」只當佐證、不當訊號**：大單方向跟你的技術面/基本面判斷一致時可加強信心，")
+    L("   相反時要講出來並說明你採信哪一邊。買賣方向是推估；標「新倉確認」的才是 OI 結算過的事實。")
+    L("   要看單檔細節：`curl -s http://127.0.0.1:6000/api/options-flow/ticker/NVDA?live=false`。")
+    L("8c. **「🌙 昨夜盤中決策」是你自己盤中下的判斷**：逐筆說明今天延續還是修正，並用收盤結果")
+    L("   檢討盤中判斷對不對（例：盤中說減碼、收盤反而收高 → 是雜訊還是時機不對）。")
     L("9. **組合層風險**（「🧮 組合層風險」區塊）要在 SHARED 收尾處明確回應一次："
       "主題曝險是否過度集中、停損群聚的總風險金額、指標股財報會牽動多少組合。")
     L("   逐檔都健康不代表組合健康——這是單股 25% 規則看不到的風險。")
     L("完成後**輸出六區塊**：`<<<SUMMARY>>> <<<SHARED>>> <<<MAIN>>> <<<MOM>>> <<<MIMI>>> <<<DECISIONS>>>`")
-    L("（格式與 DECISIONS JSON schema 詳見 agent/CLAUDE.md 的「輸出契約」。每檔持倉必須逐一點評。）")
+    L("（格式與 DECISIONS JSON schema 詳見 system prompt 的「輸出契約」。每檔持倉必須逐一點評。）")
     L("⚠️ **正文寫中文術語**：`action` / `risk_level` / `market_regime` 的英文值只填在 JSON 裡，"
       "句子裡一律寫 減碼／加倉／建倉／出場／停損／維持／風險等級高／避險，不要寫 trim、"
       "stop_loss、risk_level=high、risk-off。")
@@ -699,8 +758,11 @@ def run_war_room_claude(briefing: str, model: str, max_turns: int) -> tuple[str,
     """
     cmd = [
         "claude", "-p", briefing,
-        # 空白分隔多個工具名放在同一個 --allowed-tools（見 claude --help）
-        "--allowed-tools", "Bash(curl http://127.0.0.1:6000/*) WebSearch WebFetch",
+        # 精簡旗標：SOP（agent/CLAUDE.md）直接當 system prompt、只載 Bash/WebSearch/WebFetch、
+        # 不載 MCP／skills／stock-radar 開發用 CLAUDE.md。每回合前綴 ~48k → ~22k token，
+        # 而且跟 market_scan 前綴相同、可互吃快取。權限用 --allowed-tools 明給
+        # （--setting-sources "" 會丟掉全域 bypassPermissions）。
+        *_guard.agent_args(AGENT_DIR / "CLAUDE.md"),
         "--max-turns", str(max_turns),
         "--model", model,
         "--output-format", "json",
@@ -754,6 +816,8 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="只印簡報，不跑 claude")
     parser.add_argument("--no-telegram", action="store_true", help="跳過 Telegram / LINE 發送")
     parser.add_argument("--no-obsidian", action="store_true", help="跳過 Obsidian 存檔")
+    parser.add_argument("--bundle", action="store_true",
+                        help="不直接推播，把晨報文字交給 morning_push 合併（盤後管線用）")
     parser.add_argument("--model", default="sonnet", help="claude 模型（預設 sonnet，可 opus）")
     parser.add_argument("--max-turns", type=int, default=30, help="claude 最大 agent 回合數（預設 30）")
     args = parser.parse_args()
@@ -841,6 +905,25 @@ def main() -> None:
         if scan_lines:
             print("       機會掃描回顧：已生成")
 
+        # Step 4b：選擇權大單（05:15 backend 排程掃好的快照；這裡只讀不掃）
+        options_flow_lines: list[str] = []
+        try:
+            from src.options_flow import load_snapshot, render_briefing_section
+            of_snap = load_snapshot()
+            held = {
+                h.get("ticker", "")
+                for pdata in (portfolio_payload.get("portfolios", {}) or {}).values()
+                for h in pdata.get("holdings", [])
+            } if isinstance(portfolio_payload, dict) else set()
+            options_flow_lines = render_briefing_section(of_snap, held)
+            td = freshness.get("trade_date")
+            if of_snap and td and of_snap["trade_date"] < str(td):
+                options_flow_lines.insert(1, f"> ⚠️ 快照停在 {of_snap['trade_date']}，"
+                                             f"不是今天的交易日 {td}——引用時要講明是哪天的資料。")
+            print(f"       選擇權大單：快照 {of_snap['trade_date'] if of_snap else '無'}")
+        except Exception as exc:
+            print(f"       ⚠️ 選擇權大單區塊略過：{exc}")
+
         # Step 5：組合層風險
         print("[5/6] 計算組合層風險（主題曝險／停損群聚／財報群聚）...")
         risk = compute_portfolio_risk(
@@ -864,6 +947,7 @@ def main() -> None:
             freshness=freshness,
             earnings_events=earnings_events, earnings_error=earnings_error,
             exec_lines=exec_lines, risk_lines=risk_lines, risk=risk,
+            options_flow_lines=options_flow_lines,
         )
         print(f"       簡報：{len(briefing):,} chars")
 
@@ -973,9 +1057,15 @@ def main() -> None:
                 freshness=freshness, morning_lines=morning_lines, manifest=manifest,
             )
             telegram_text = localize(telegram_text)
-            print("[telegram/line] 發送第一層晨報 + SUMMARY...")
-            send_telegram(telegram_text)
-            send_line(telegram_text, important_report=True)
+            if args.bundle:
+                # 盤後管線：不自己推，交給 morning_push 跟掃描／新聞合成一則晨報
+                from scripts import morning_bundle
+                morning_bundle.save(morning_bundle.morning_date(), "war_room", telegram_text)
+                print("[bundle] 晨報段落已落地（morning_push 會合併送出）")
+            else:
+                print("[telegram/line] 發送第一層晨報 + SUMMARY...")
+                send_telegram(telegram_text)
+                send_line(telegram_text, important_report=True)
 
         # Obsidian：直接寫三層報告（vault 版與鏡像版內容一致，避免兩套語氣）
         if not args.no_obsidian:

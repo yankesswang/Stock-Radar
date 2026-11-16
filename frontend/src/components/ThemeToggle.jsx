@@ -14,7 +14,7 @@ export default function ThemeToggle({ className = '', size = 16 }) {
       onClick={cycle}
       title={title}
       aria-label={title}
-      className={`inline-flex shrink-0 items-center justify-center rounded-xl border border-[var(--glass-border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] hover:border-[var(--glass-border-hover)] active:bg-[rgba(0,82,255,0.06)] ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] text-[var(--color-ink-2)] hover:text-[var(--color-ink)] hover:border-[var(--color-rule-strong)] active:bg-[var(--color-paper-2)] ${className}`}
     >
       <Icon size={size} />
     </button>

@@ -23,6 +23,7 @@ AI 持倉卡批次預產（快取來源）—— 對所有 portfolio 持倉批�
   GET /api/ai-report/{date}    — 指定日期
 """
 import json
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
@@ -80,9 +81,126 @@ def _collect_holdings() -> list[dict]:
                     "portfolio": pname,
                     "weight_pct": h.get("weight_pct"),
                     "return_pct": h.get("return_pct"),
+                    "day_change_pct": h.get("day_change_pct"),
                 }
     # 依權重排序（高→低）
     return sorted(seen.values(), key=lambda x: -(x.get("weight_pct") or 0))
+
+
+# ── 挑「今天值得重跑」的持倉 ─────────────────────────────────────────────────────
+#
+# 2026-11-14 起不再每天全 36 檔重跑：卡片已不是 War Room 的主要 context（War Room 自己
+# curl 深挖），每天重產一張「沒事發生」的卡只是燒 claude。只重跑下列有動靜的；其餘
+# 沿用最近一張卡（標 carried_over），復盤頁照樣每檔都有卡可對照。
+
+BIG_MOVE_PCT = 3.0        # 今日漲跌幅門檻
+EARNINGS_WINDOW_DAYS = 7  # 未來 N 天內有財報
+STALE_DAYS = 7            # 最近一張卡超過 N 天就強制重產（避免卡片無限沿用）
+
+
+def _latest_cached_card(ticker: str, before: date) -> tuple[date | None, Path | None]:
+    """找 ticker 在 before（含）之前最近的一張卡快取。"""
+    from .ai_analysis import _CACHE_DIR
+    best: tuple[date | None, Path | None] = (None, None)
+    for f in _CACHE_DIR.glob(f"{ticker}_*.json"):
+        try:
+            d = date.fromisoformat(f.stem.rsplit("_", 1)[1])
+        except (ValueError, IndexError):
+            continue
+        if d <= before and (best[0] is None or d > best[0]):
+            best = (d, f)
+    return best
+
+
+# 只有「事件型」旗標才值得重產：跌破／突破、均線交叉、爆量、RSI 極端。
+# 「接近支撐／壓力」與一般超買超賣每天都掛在大半持倉上（實測 36 檔有 20+ 檔），
+# 拿來當條件就等於全部重跑。
+_EVENT_FLAG_RE = re.compile(r"跌破|突破|交叉|成交量")
+_RSI_RE = re.compile(r"RSI\s*(\d+)")
+RSI_EXTREME = (25, 75)
+
+
+def _is_event_flag(msg: str) -> bool:
+    if "接近" in msg:
+        return False
+    if _EVENT_FLAG_RE.search(msg):
+        return True
+    m = _RSI_RE.search(msg)
+    return bool(m) and not (RSI_EXTREME[0] < int(m.group(1)) < RSI_EXTREME[1])
+
+
+def _flag_tickers(tickers: set[str]) -> dict[str, list[str]]:
+    """backend 事件型風險旗標（跌破突破／均線交叉／爆量／RSI 極端）點名到的持倉。"""
+    from .portfolio import _generate_csv_portfolio_report, get_csv_portfolio
+    out: dict[str, list[str]] = {}
+    db = SessionLocal()
+    try:
+        names = (get_csv_portfolio(name=None, db=db) or {}).get("portfolio_names", [])
+        for name in names:
+            try:
+                flags = _generate_csv_portfolio_report(portfolio=name, period="daily", db=db).get("risk_flags", [])
+            except Exception as exc:  # noqa: BLE001 — 旗標拿不到就少一個條件，不擋產卡
+                print(f"[ai-report] {name} 風險旗標讀取失敗：{exc}")
+                continue
+            for fl in flags:
+                msg = fl.get("message", "")
+                if not _is_event_flag(msg):
+                    continue
+                for t in tickers:
+                    if re.search(rf"(?<![A-Z0-9.]){re.escape(t)}(?![A-Z0-9])", msg):
+                        out.setdefault(t, []).append(msg[:40])
+    finally:
+        db.close()
+    return out
+
+
+def _earnings_soon(tickers: set[str], today: date) -> set[str]:
+    from .earnings import get_earnings_calendar
+    db = SessionLocal()
+    try:
+        events = (get_earnings_calendar(db) or {}).get("events", [])
+    except Exception as exc:  # noqa: BLE001
+        print(f"[ai-report] 財報日曆讀取失敗：{exc}")
+        return set()
+    finally:
+        db.close()
+    hit = set()
+    for e in events:
+        t = (e.get("ticker") or "").upper()
+        if t not in tickers or e.get("status") not in (None, "upcoming"):
+            continue
+        try:
+            d = date.fromisoformat(str(e.get("date"))[:10])
+        except ValueError:
+            continue
+        if 0 <= (d - today).days <= EARNINGS_WINDOW_DAYS:
+            hit.add(t)
+    return hit
+
+
+def select_holdings_to_refresh(holdings: list[dict], today: date) -> dict[str, str]:
+    """回 {ticker: 重產原因}；不在裡面的持倉沿用舊卡。"""
+    tickers = {h["ticker"] for h in holdings}
+    flagged = _flag_tickers(tickers)
+    earnings = _earnings_soon(tickers, today)
+    reasons: dict[str, str] = {}
+    for h in holdings:
+        t = h["ticker"]
+        last, _ = _latest_cached_card(t, today)
+        chg = h.get("day_change_pct")
+        if last is None:
+            reasons[t] = "沒有任何舊卡"
+        elif last == today:
+            reasons[t] = "今日已有卡（讀快取）"
+        elif chg is not None and abs(chg) >= BIG_MOVE_PCT:
+            reasons[t] = f"今日 {chg:+.1f}%"
+        elif t in earnings:
+            reasons[t] = f"{EARNINGS_WINDOW_DAYS} 天內財報"
+        elif t in flagged:
+            reasons[t] = f"風險旗標：{flagged[t][0]}"
+        elif (today - last).days > STALE_DAYS:
+            reasons[t] = f"舊卡已 {(today - last).days} 天"
+    return reasons
 
 
 # ── 額度用罄時的延後補跑 ────────────────────────────────────────────────────────
@@ -418,6 +536,7 @@ def generate_ai_portfolio_report(
     to_telegram: bool = False,
     with_overview: bool = False,
     as_of: date | None = None,
+    full: bool = False,
 ) -> dict:
     """批次跑所有持倉的 AI 決策卡，寫入快取。回傳 {date, total, ok, errors, path}。
 
@@ -428,15 +547,38 @@ def generate_ai_portfolio_report(
 
     as_of 用來重跑某一天的日報（卡片快取與日報檔都掛在那個日期）。資料一律取當下
     即時行情，所以只在那天之後還沒開過盤時才等價 —— 例如週末重跑週五那一份。
+
+    full=False（預設）只重產 select_holdings_to_refresh 挑出的持倉，其餘沿用最近一張卡；
+    full=True 全部重跑（前端手動按鈕用）。
     """
     report_date = (as_of or date.today()).isoformat()
     holdings = _collect_holdings()
     if not holdings:
         raise RuntimeError("找不到任何持倉（portfolio 為空？）")
 
-    tickers = [h["ticker"] for h in holdings]
     cards: dict[str, dict] = {}
     errors: list[str] = []
+    today = as_of or date.today()
+    if full or refresh:
+        reasons = {h["ticker"]: "全部重跑" for h in holdings}
+    else:
+        reasons = select_holdings_to_refresh(holdings, today)
+    tickers = [h["ticker"] for h in holdings if h["ticker"] in reasons]
+    # 沒被挑中的沿用最近一張卡（不呼叫 claude）
+    for h in holdings:
+        t = h["ticker"]
+        if t in reasons:
+            continue
+        last, path = _latest_cached_card(t, today)
+        if path is not None:
+            try:
+                card = json.loads(path.read_text(encoding="utf-8"))
+                card.update({"cached": True, "carried_over": True, "card_date": last.isoformat()})
+                cards[t] = card
+            except (OSError, ValueError):
+                pass
+    print(f"[ai-report] 重產 {len(tickers)}/{len(holdings)} 檔："
+          + "、".join(f"{t}（{reasons[t]}）" for t in tickers))
 
     # 額度用罄時中止整批：claude_guard 的共用 state 會讓後續呼叫直接短路（不再開
     # subprocess），這裡再把還沒開跑的 future 取消掉，避免重演「35 檔全打空砲」。
@@ -485,6 +627,7 @@ def generate_ai_portfolio_report(
         "generated_at": generated_at,
         "total": len(holdings),
         "ok": len(cards),
+        "regenerated": {t: reasons[t] for t in tickers if t in cards},
         "errors": errors,
         "overview": overview,
         "holdings": holdings,

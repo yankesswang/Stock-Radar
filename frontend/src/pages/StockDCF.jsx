@@ -290,7 +290,7 @@ export default function StockDCF() {
     const no = (key) => `${'一二三四五六七八九十'[visibleSections.indexOf(key)] ?? ''}、`;
 
     return (
-        <div className="container py-8 space-y-9 animate-fade-in">
+        <div className="container py-8 space-y-9">
             <StockPageHeader
                 ticker={ticker}
                 meta={<>財報資料截至 {data.data_date} · 本次計算 {data.computed_date}</>}
@@ -452,7 +452,7 @@ export default function StockDCF() {
                                 key={key}
                                 onClick={() => setActiveScenario(key)}
                                 aria-pressed={active}
-                                className="card !p-4 text-left cursor-pointer transition-all duration-200"
+                                className="card !p-4 text-left cursor-pointer transition-opacity duration-200"
                                 style={{
                                     transform: 'none',
                                     borderColor: active ? m.border : undefined,
@@ -991,7 +991,7 @@ export default function StockDCF() {
                                                 <span className="font-mono text-[var(--text-meta)]">{f.score}</span>
                                             </div>
                                             <div className="h-1.5 rounded-full bg-[var(--bg-tertiary)] overflow-hidden">
-                                                <div className="h-full rounded-full transition-all duration-300"
+                                                <div className="h-full rounded-full transition-opacity duration-300"
                                                      style={{ width: `${Math.max(0, Math.min(100, f.score))}%`, background: CONF_TONE(f.score) }} />
                                             </div>
                                             <div className="text-[10.5px] text-[var(--text-muted)] mt-0.5">{f.note}</div>

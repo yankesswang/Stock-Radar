@@ -39,6 +39,18 @@ _CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{}"
 _UA = {"User-Agent": "Mozilla/5.0"}
 
 
+def _infer_market_state(meta: dict, now: float | None = None) -> str | None:
+    """Yahoo chart meta 常不帶 marketState；用它提供的交易時段 epoch 補出來。"""
+    current = now if now is not None else _time.time()
+    periods = meta.get("currentTradingPeriod") or {}
+    for key, label in (("pre", "PRE"), ("regular", "REGULAR"), ("post", "POST")):
+        period = periods.get(key) or {}
+        start, end = period.get("start"), period.get("end")
+        if start is not None and end is not None and start <= current < end:
+            return label
+    return "CLOSED" if periods else None
+
+
 def _usd_twd_rate() -> float | None:
     """1 USD 折合多少 TWD。也走 chart 端點，不要為了一個匯率去碰限流的那條路。"""
     q = _chart_one("TWD=X")
@@ -85,12 +97,14 @@ def _chart_one(sym: str, _tries: int = 3) -> dict | None:
 
         price = meta.get("regularMarketPrice")
         rmt = meta.get("regularMarketTime")
+        as_of = None
         if price is not None and rmt:
             # 這一盤的日期。當天那根 K 棒可能還沒結算（close=null），所以前一日收盤
             # 要找「日期比這一盤早」的最後一根，不能單純取倒數第二根。
             session = datetime.fromtimestamp(rmt, timezone.utc).astimezone(tz).date()
             prev = next((c for d, c in reversed(bars) if d < session), None)
             price, last_date = float(price), session.isoformat()
+            as_of = datetime.fromtimestamp(rmt, timezone.utc).astimezone(tz).isoformat(timespec="seconds")
         elif bars:
             price, last_date = bars[-1][1], bars[-1][0].isoformat()
             prev = bars[-2][1] if len(bars) >= 2 else None
@@ -103,7 +117,9 @@ def _chart_one(sym: str, _tries: int = 3) -> dict | None:
             "previous_close": prev,
             "currency": meta.get("currency") or "USD",
             "last_date": last_date,
-            "market_state": None,
+            "as_of": as_of,
+            "market_state": meta.get("marketState") or _infer_market_state(meta),
+            "exchange": meta.get("fullExchangeName") or meta.get("exchangeName"),
             "source": "chart",
         }
     except Exception:
@@ -111,7 +127,9 @@ def _chart_one(sym: str, _tries: int = 3) -> dict | None:
 
 
 def _finalise(sym: str, price: float, prev: float | None, currency: str,
-              last_date: str | None, usd_twd: float | None, source: str) -> dict:
+              last_date: str | None, usd_twd: float | None, source: str,
+              as_of: str | None = None, market_state: str | None = None,
+              exchange: str | None = None) -> dict:
     """統一成對外的欄位形狀，順手做 .TW 的 TWD→USD 換算。"""
     if sym.endswith(".TW") and usd_twd:
         price /= usd_twd
@@ -127,6 +145,9 @@ def _finalise(sym: str, price: float, prev: float | None, currency: str,
         "change": change,
         "change_percent": round(change / prev * 100, 2) if (change and prev) else None,
         "last_date": last_date,
+        "as_of": as_of,
+        "market_state": market_state,
+        "exchange": exchange,
         "source": source,
     }
 
@@ -140,7 +161,8 @@ def _chart_quotes(symbols: list[str], now: float) -> dict[str, dict]:
             if not q or not q.get("price"):
                 continue
             data = _finalise(sym, q["price"], q["previous_close"], q["currency"],
-                             q["last_date"], usd_twd, "chart")
+                             q["last_date"], usd_twd, "chart", q.get("as_of"),
+                             q.get("market_state"), q.get("exchange"))
             out[sym] = data
             _CACHE[sym] = {"data": data, "ts": now}
     return out

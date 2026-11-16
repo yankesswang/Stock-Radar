@@ -20,6 +20,8 @@ CLI:
         after the US earnings call, so transcripts are out.
 """
 import argparse
+import calendar
+import html
 import datetime as dt
 import json
 import pathlib
@@ -34,6 +36,16 @@ import registry
 UA = {"User-Agent": "Arthur Wang research gbt.ai.lab.intern1@gmail.com"}
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS earnings_filings (
+  ticker TEXT NOT NULL,
+  accession TEXT NOT NULL,
+  filing_date TEXT NOT NULL,
+  period_end TEXT,
+  event_type TEXT NOT NULL,
+  note_path TEXT,
+  status TEXT NOT NULL,
+  PRIMARY KEY (ticker, accession)
+);
 CREATE TABLE IF NOT EXISTS earnings_calendar (
   ticker TEXT PRIMARY KEY,
   next_report_date TEXT,
@@ -111,7 +123,7 @@ def update():
         print(f"{t}: next report {nxt}")
 
 
-def latest_earnings_8k(cik):
+def latest_earnings_8k(cik, details=False):
     """Most recent earnings filing date, or None.
 
     US filers: 8-K carrying Item 2.02 (Results of Operations). The item code
@@ -142,8 +154,10 @@ def latest_earnings_8k(cik):
         if checked >= _MAX_CANDIDATES:
             return None
         checked += 1
-        if _is_earnings_release(cik, rec["accessionNumber"][i]):
-            return rec["filingDate"][i]
+        info = _filing_details(cik, rec["accessionNumber"][i])
+        if info:
+            info.update(accession=rec["accessionNumber"][i], filing_date=rec["filingDate"][i])
+            return info if details else info['filing_date']
     return None
 
 
@@ -166,7 +180,7 @@ _STATEMENT_WORDS = re.compile(
 _STATEMENT_MIN = 5
 
 
-def _is_earnings_release(cik, accession):
+def _filing_details(cik, accession):
     """Does this filing actually report quarterly results?
 
     Filenames are useless here: TSM uses a2q26e_withguidance..., ASX uses
@@ -175,55 +189,158 @@ def _is_earnings_release(cik, accession):
     """
     acc = accession.replace("-", "")
     base = f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(base + "/", headers=UA), timeout=30) as r:
-            idx = r.read().decode("utf-8", "replace")
-    except Exception:
-        return False
+    # A transport error is not evidence that a company did not report.
+    with urllib.request.urlopen(urllib.request.Request(base + "/", headers=UA), timeout=30) as r:
+        idx = r.read().decode("utf-8", "replace")
     names = [n for n in re.findall(r'href="/Archives/[^"]*/([^/"]+\.htm)"', idx)
              if not re.match(r"R\d+\.htm$", n)]
+    texts = []
+    fetch_error = None
     for n in names[:3]:
         try:
             with urllib.request.urlopen(
                     urllib.request.Request(f"{base}/{n}", headers=UA), timeout=30) as r:
                 raw = r.read().decode("utf-8", "replace")
-        except Exception:
+        except Exception as exc:
+            fetch_error = exc
             continue
-        text = re.sub(r"<[^>]+>", " ", raw)
+        text = html.unescape(re.sub(r"<[^>]+>", " ", raw))
         if len({w.lower() for w in _STATEMENT_WORDS.findall(text)}) >= _STATEMENT_MIN:
-            return True
+            texts.append(re.sub(r"\s+", " ", text))
+    if not texts:
+        if fetch_error:
+            raise fetch_error
+        return None
+    text = " ".join(texts)
+    return classify_release(text)
+
+
+def classify_release(text):
+    """Conservative supplementary-statement detection; unknowns remain runnable.
+
+    A complete statement can be a re-filing of a quarter already covered. A
+    review report plus an explicit period is evidence; word density alone isn't.
+    """
+    dates = []
+    for match in re.finditer(
+        r"(?:months?|quarter|year)\s+ended\s+"
+        r"(January|February|March|April|May|June|July|August|September|October|November|December)"
+        r"\s+(\d{1,2}),?\s+(20\d{2})", text, re.I
+    ):
+        try:
+            month = list(calendar.month_name).index(match[1].title())
+            dates.append(dt.date(int(match[3]), month, int(match[2])))
+        except ValueError:
+            continue
+    # A latest period (not the comparative prior-year period) must be explicit.
+    period_end = max(dates).isoformat() if dates else None
+    review = bool(re.search(r"independent auditors?[’'s\s]*.{0,20}review report", text, re.I))
+    release = bool(re.search(
+        r"(?:reports|announces)\s+(?:(?:its|the)\s+)?(?:20\d{2}\s+)?"
+        r"(?:(?:first|second|third|fourth)[ -]quarter|quarterly|financial|fiscal)"
+        r".{0,80}results|earnings release", text, re.I))
+    return {'period_end': period_end,
+            'event_type': 'supplementary' if review and not release else 'results'}
+
+
+def _is_earnings_release(cik, accession):
+    return bool(_filing_details(cik, accession))
+
+
+def covered_supplement(ticker, info):
+    if info['event_type'] != 'supplementary' or not info['period_end']:
+        return None
+    end = dt.date.fromisoformat(info['period_end'])
+    if end.month % 3 or end.day != calendar.monthrange(end.year, end.month)[1]:
+        return None
+    key = f"{end.year}Q{end.month // 3}"
+    with connect() as con:
+        rows = con.execute('SELECT * FROM earnings_events WHERE ticker=? AND note_path IS NOT NULL',
+                           (ticker,)).fetchall()
+    for row in rows:
+        # Legacy events have no period_end. Only use calendar-quarter keys with
+        # a plausible original release date; don't guess foreign fiscal years.
+        from verify_completion import quarter
+        if quarter(row['quarter']) != key or not row['report_date']:
+            continue
+        if not 0 < (dt.date.fromisoformat(row['report_date']) - end).days <= 90:
+            continue
+        from verify_completion import event_paths
+        for path in event_paths(row['note_path']):
+            try:
+                text = path.read_text()
+            except OSError:
+                continue
+            heading = re.search(r"^# .+$", text, re.M)
+            if heading and not re.search(r"預告|preliminary", heading[0], re.I):
+                return row['note_path']
+    return None
+
+
+def note_exists(ticker, filing_date=None, note_path=None):
+    from verify_completion import event_paths, validate_note
+    with connect() as con:
+        rows = con.execute(
+            "SELECT * FROM earnings_events WHERE ticker=? AND "
+            + ("note_path=?" if note_path else "report_date=?"),
+            (ticker.upper(), note_path or filing_date),
+        ).fetchall()
+    for row in rows:
+        if not row['note_path']:
+            continue
+        for path in event_paths(row['note_path']):
+            try:
+                if path.is_file():
+                    validate_note(path, dict(row))
+                    return True
+            except (OSError, ValueError):
+                continue
     return False
 
 
-def note_exists(ticker, filing_date):
-    with connect() as con:
-        row = con.execute(
-            "SELECT note_path FROM earnings_events WHERE ticker=? AND report_date=? "
-            "AND note_path IS NOT NULL AND note_path != ''",
-            (ticker.upper(), filing_date),
-        ).fetchone()
-    return bool(row)
-
-
-def pending(wait_days, window):
-    today = dt.date.today()
+def pending(wait_days, window, record=True):
+    today = dt.datetime.now(ZoneInfo("Asia/Taipei")).date()
     out = []
+    errors = 0
     for t in watched_tickers():
         company = registry.get_company(t)
         if not company or not company.get("cik"):
             continue
         try:
-            filed = latest_earnings_8k(int(company["cik"]))
+            info = latest_earnings_8k(int(company["cik"]), details=True)
+            filed = info['filing_date'] if info else None
         except Exception as e:
             print(f"{t}: EDGAR error {e}", file=sys.stderr)
+            errors += 1
             continue
         if not filed:
             continue
         age = (today - dt.date.fromisoformat(filed)).days
-        if wait_days <= age <= window and not note_exists(t, filed):
-            out.append((t, filed))
+        if wait_days <= age <= window:
+            covered = covered_supplement(t, info)
+            with connect() as con:
+                # Associate the SEC accession with the independently verified
+                # note even when the release date differs from the filing date.
+                previous = con.execute(
+                    'SELECT note_path FROM earnings_filings WHERE ticker=? AND accession=? AND status=?',
+                    (t, info['accession'], 'validated')).fetchone()
+                if record:
+                    con.execute(
+                        'INSERT INTO earnings_filings VALUES (?,?,?,?,?,?,?) '
+                        'ON CONFLICT(ticker,accession) DO UPDATE SET period_end=excluded.period_end, '
+                        'event_type=excluded.event_type, '
+                        "status=CASE WHEN earnings_filings.status='validated' THEN 'validated' ELSE excluded.status END",
+                        (t, info['accession'], filed, info['period_end'], info['event_type'], covered,
+                         'already_covered' if covered else 'pending'))
+            if previous and not note_exists(t, note_path=previous['note_path']):
+                previous = None
+            if covered:
+                print(f"{t} {filed}: supplementary filing already covered by {covered}", file=sys.stderr)
+            elif not previous and not note_exists(t, filed):
+                out.append((t, filed))
     for t, filed in out:
         print(f"{t} {filed}")
+    return int(errors > 0)
 
 
 def show():
@@ -285,6 +402,7 @@ def main():
     ap.add_argument("ticker", nargs="?")
     ap.add_argument("--wait-days", type=int, default=2)
     ap.add_argument("--window", type=int, default=6)
+    ap.add_argument("--no-record", action="store_true", help="do not record detected filings")
     a = ap.parse_args()
     if a.cmd == "update":
         update()
@@ -307,7 +425,7 @@ def main():
             registry.upsert_company(a.ticker)
         print(f"watching {a.ticker.upper()} (CIK {cik or '?'}); IR templates fill on first /earnings-note run)")
     else:
-        pending(a.wait_days, a.window)
+        sys.exit(pending(a.wait_days, a.window, record=not a.no_record))
 
 
 if __name__ == "__main__":

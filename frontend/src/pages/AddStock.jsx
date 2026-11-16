@@ -142,7 +142,7 @@ export default function AddStock() {
                 <button
                     type="submit"
                     disabled={submitting || isRunning}
-                    className="w-full py-3 px-4 bg-gradient-to-r from-[var(--accent-purple)] to-[var(--accent-cyan)] text-white text-sm font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    className="w-full py-3 px-4 bg-[var(--color-accent)] text-white text-sm font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                     {submitting || isRunning
                         ? <><Loader2 className="w-4 h-4 animate-spin" /> Scraping…</>

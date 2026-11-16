@@ -49,6 +49,12 @@ from src.analysis.vault_notes import build_thesis_section
 
 TAIPEI_TZ = ZoneInfo("Asia/Taipei")
 AGENT_DIR = PROJECT_ROOT / "agent"
+
+# 全系統共用的 claude 精簡旗標（Arthur_App/scripts/lib/claude_guard.py）
+_GUARD_LIB = PROJECT_ROOT.parent / "scripts" / "lib"
+if str(_GUARD_LIB) not in sys.path:
+    sys.path.insert(0, str(_GUARD_LIB))
+import claude_guard as _guard  # noqa: E402
 BACKEND_BASE = "http://127.0.0.1:6000"
 OPP_DIR = Path(settings.DATA_DIR) / "agent" / "opportunities"
 
@@ -297,7 +303,7 @@ def build_briefing(scan_date: date, prescreen_result: dict, regime: dict, backen
     # 任務指令
     L("---")
     L("## 🎯 你的任務（機會獵手 opportunity scout）")
-    L("以上是 Stage-1 純量化預篩的入圍名單，**不是最終答案**。請依 `agent/CLAUDE.md` 的")
+    L("以上是 Stage-1 純量化預篩的入圍名單，**不是最終答案**。請依 system prompt（SOP）的")
     L("「🔭 市場機會狩獵 SOP」對每個入圍機會做定性盡調：")
     L("1. curl `/api/stocks/{t}/chart?period=6m` 確認技術型態；curl `/api/stocks/{t}/news` 與")
     L("   `/api/earnings/calendar` 找催化劑；curl `/api/stocks/{t}/dcf`、`/pe` 確認估值。")
@@ -312,7 +318,7 @@ def build_briefing(scan_date: date, prescreen_result: dict, regime: dict, backen
     L("6. 標有 🧠 觀點庫的標的：我先前已經研究過。**thesis 必須明講跟我的舊論點是一致、")
     L("   還是有東西變了**（催化劑兌現／破功、估值變化、我當時的疑慮解除了沒）。一致就說")
     L("   一致並補上新證據；不一致就指出哪一條假設被推翻。不准無視、也不准硬套我的舊結論。")
-    L("完成後**嚴格輸出機會 JSON**（schema 見 agent/CLAUDE.md「輸出契約」），並在 JSON 前附一段")
+    L("完成後**嚴格輸出機會 JSON**（schema 見 system prompt 的「輸出契約」），並在 JSON 前附一段")
     L("`<<<BRIEF>>>` 標記的 Telegram 精華文字（top 機會摘要）。")
 
     return "\n".join(lines)
@@ -323,7 +329,8 @@ def build_briefing(scan_date: date, prescreen_result: dict, regime: dict, backen
 def run_scan_claude(briefing: str, model: str, max_turns: int) -> tuple[str, str | None]:
     cmd = [
         "claude", "-p", briefing,
-        "--allowed-tools", "Bash(curl http://127.0.0.1:6000/*) WebSearch WebFetch",
+        # 精簡旗標（同 war_room）：SOP 當 system prompt、只載 3 個工具，前綴與 war_room 相同可共用快取
+        *_guard.agent_args(AGENT_DIR / "CLAUDE.md"),
         "--max-turns", str(max_turns),
         "--model", model,
         "--output-format", "json",
@@ -455,6 +462,8 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="只印簡報，不跑 claude")
     parser.add_argument("--no-telegram", action="store_true", help="跳過 Telegram / LINE")
     parser.add_argument("--no-obsidian", action="store_true", help="跳過 Obsidian 存檔")
+    parser.add_argument("--bundle", action="store_true",
+                        help="不直接推播，交給 morning_push 合併（盤後管線用）")
     parser.add_argument("--model", default="sonnet", help="claude 模型（預設 sonnet，可 opus）")
     parser.add_argument("--max-turns", type=int, default=35, help="claude 最大回合數（預設 35）")
     parser.add_argument("--limit", type=int, default=20, help="Stage-1 入圍標的數（預設 20）")
@@ -568,9 +577,15 @@ def main() -> None:
         disclaimer = "🔬 研究候選，非交易指令（實際買賣結論以隔日 War Room 復盤為準）\n\n"
         telegram_text = (f"🔭 市場機會掃描｜{scan_date.isoformat()}\n\n"
                          f"{disclaimer}{new_line}{brief}")
-        print("[telegram/line] 發送機會精華...")
-        send_telegram(telegram_text)
-        send_line(telegram_text)
+        if args.bundle:
+            from scripts import morning_bundle
+            from scripts.morning_bundle import morning_date
+            morning_bundle.save(morning_date(), "market_scan", telegram_text)
+            print("[bundle] 機會精華已落地（morning_push 會合併送出）")
+        else:
+            print("[telegram/line] 發送機會精華...")
+            send_telegram(telegram_text)
+            send_line(telegram_text)
 
     # 鏡像落地（永遠執行；portal 市場日報分頁讀這裡）＋ vault（可選、best-effort）
     try:

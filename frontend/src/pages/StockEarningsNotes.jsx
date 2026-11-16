@@ -46,7 +46,7 @@ export default function StockEarningsNotes() {
     if (loading) return <StockPageFallback ticker={ticker} />;
 
     return (
-        <div className="container py-10 animate-fade-in">
+        <div className="container py-6 lg:py-8">
             <StockPageHeader
                 ticker={ticker}
                 meta={quarters.length ? `${quarters.length} 季筆記 · 最新 ${quarters[0].quarter.replace('_', ' ')}` : null}

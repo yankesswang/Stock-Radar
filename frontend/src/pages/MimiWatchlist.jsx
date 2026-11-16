@@ -76,7 +76,7 @@ function WatchlistRow({ item }) {
 
   return (
     <div
-      className="rounded-xl border transition-all"
+      className="rounded-xl border transition-opacity"
       style={{
         background: item.near_entry ? 'rgba(251,191,36,0.04)' : item.held ? 'rgba(59,130,246,0.04)' : 'var(--card-bg)',
         borderColor: item.near_entry ? 'rgba(251,191,36,0.2)' : item.held ? 'rgba(59,130,246,0.2)' : 'var(--border)',
@@ -488,7 +488,7 @@ function StatCard({ label, value, accent, active, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className="rounded-xl p-3 border text-center transition-all hover:opacity-90 cursor-pointer"
+      className="rounded-xl p-3 border text-center transition-opacity hover:opacity-90 cursor-pointer"
       style={{
         background: c?.bg ?? 'var(--card-bg)',
         borderColor: active ? ring : (c?.border ?? 'var(--border)'),

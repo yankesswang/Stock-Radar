@@ -631,7 +631,7 @@ export default function Macro() {
       {/* Header + 全頁共用的區間切換 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--accent-cyan)] to-[var(--accent-purple)] shadow-lg">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] shadow-lg">
             <Activity size={18} className="text-white" />
           </div>
           <div>

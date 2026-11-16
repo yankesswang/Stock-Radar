@@ -3,6 +3,7 @@ import { useRoute } from 'wouter';
 import axios from '../lib/apiClient';
 import { Loader2, TrendingUp, TrendingDown } from 'lucide-react';
 import StockPageHeader, { StockPageFallback } from '../components/StockPageHeader';
+import OptionsFlowCard from '../components/OptionsFlowCard';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -149,6 +150,17 @@ export default function StockOptions() {
   const [chainSide, setChainSide]     = useState('calls');
   const [loading, setLoading]         = useState(true);
   const [chainLoading, setChainLoading] = useState(false);
+  const [flow, setFlow]               = useState(null);
+  const [flowState, setFlowState]     = useState('loading'); // loading | ok | none
+
+  // 大單追蹤走 CBOE（一次整條鏈），跟下面 yfinance 的 IV 曲面互不相依，各自載入
+  useEffect(() => {
+    if (!ticker) return;
+    setFlowState('loading');
+    axios.get(`/api/options-flow/ticker/${ticker}`)
+      .then(r => { setFlow(r.data); setFlowState('ok'); })
+      .catch(() => { setFlow(null); setFlowState('none'); });
+  }, [ticker]);
 
   useEffect(() => {
     if (!ticker) return;
@@ -178,9 +190,17 @@ export default function StockOptions() {
     : '';
 
   return (
-    <div className="container py-10 space-y-6 animate-fade-in">
+    <div className="container py-6 lg:py-8 space-y-6">
 
-      <StockPageHeader ticker={ticker} meta="IV 曲面 · 選擇權鏈資料來自 yfinance" />
+      <StockPageHeader ticker={ticker} meta="大單追蹤（CBOE）· IV 曲面 · 選擇權鏈（yfinance）" />
+
+      {flowState === 'loading' && (
+        <div className="glass rounded-xl p-6 flex items-center gap-3 text-[var(--text-muted)]">
+          <Loader2 size={16} className="animate-spin" />
+          <span className="text-sm">分析選擇權大單…</span>
+        </div>
+      )}
+      {flowState === 'ok' && <OptionsFlowCard data={flow} />}
 
       {loading && (
         <div className="glass rounded-xl p-16 flex items-center justify-center gap-3 text-[var(--text-muted)]">

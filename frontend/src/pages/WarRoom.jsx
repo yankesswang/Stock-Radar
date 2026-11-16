@@ -43,7 +43,7 @@ import {
 import ClusterTabs from '../components/ClusterTabs';
 import { OPS_TABS } from '../components/clusterTabsDef';
 import { NewsWirePanel, DigestPanel } from '../components/DailyWire';
-import { useDailyReports } from '../components/warRoomDaily';
+import { useDailyReports, digestSections } from '../components/warRoomDaily';
 import { alpha } from '../components/opsTheme';
 import {
   ACTION_FILTERS,
@@ -761,7 +761,7 @@ export default function WarRoom() {
   return (
     <div
       className="min-h-screen font-mono"
-      style={{ background: C.bg, color: C.text, fontFamily: "'Fira Sans', sans-serif" }}
+      style={{ background: C.bg, color: C.text, fontFamily: "var(--font-body)" }}
     >
       <style>{wrStyles}</style>
 
@@ -980,9 +980,13 @@ export default function WarRoom() {
           <div id="wr-news" className="scroll-mt-24 lg:col-span-12">
             <NewsWirePanel news={daily.news} heldTickers={holdingByTicker} activeDate={activeDate} />
           </div>
-          <div id="wr-digest" className="scroll-mt-24 lg:col-span-12">
-            <DigestPanel digest={daily.digest} activeDate={activeDate} />
-          </div>
+          {/* 市場日報（horizon stock digest）2026-11-14 起日報退役、併進市場新聞＋合併晨報；
+              只剩舊日期與週六整周復盤有內容，沒有就不畫（否則每天都顯示「缺三份」） */}
+          {(daily.digest?.loading || digestSections(daily.digest?.data).length > 0) && (
+            <div id="wr-digest" className="scroll-mt-24 lg:col-span-12">
+              <DigestPanel digest={daily.digest} activeDate={activeDate} />
+            </div>
+          )}
 
           {/* Bottom: date switcher */}
           <div className="lg:col-span-12">
@@ -1042,7 +1046,7 @@ function MarketRadar({
               </span>
               <span
                 className="max-w-[560px] text-[13px]"
-                style={{ color: C.muted, fontFamily: "'Fira Sans', sans-serif", lineHeight: 1.6 }}
+                style={{ color: C.muted, fontFamily: "var(--font-body)", lineHeight: 1.6 }}
               >
                 {marketCtx?.note || '市場脈絡待更新'}
               </span>
@@ -1078,7 +1082,7 @@ function MarketRadar({
               type="button"
               onClick={onRescan}
               disabled={rescanning}
-              className="flex cursor-pointer items-center gap-1.5 border px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 hover:bg-[var(--ops-deep)]"
+              className="flex cursor-pointer items-center gap-1.5 border px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest transition-opacity duration-200 disabled:cursor-not-allowed disabled:opacity-50 hover:bg-[var(--ops-deep)]"
               style={{ borderColor: C.accent, color: C.accent, boxShadow: `0 0 12px ${alpha(C.accent, 0.133)}` }}
             >
               <RefreshCw size={12} className={rescanning ? 'wr-spin' : ''} />
@@ -1542,7 +1546,7 @@ function OpportunityCard({ o, onSelect, hasMimi = false, onMimi, newsCount = 0, 
             <DirIcon size={18} style={{ color: dirColor }} />
           </div>
           {o.company && (
-            <span className="truncate text-[12px]" style={{ color: C.muted, fontFamily: "'Fira Sans', sans-serif", maxWidth: 220 }}>
+            <span className="truncate text-[12px]" style={{ color: C.muted, fontFamily: "var(--font-body)", maxWidth: 220 }}>
               {o.company}
             </span>
           )}
@@ -1605,7 +1609,7 @@ function OpportunityCard({ o, onSelect, hasMimi = false, onMimi, newsCount = 0, 
           {o.thesis && (
             <div
               className="text-[15px] font-semibold"
-              style={{ color: C.text, fontFamily: "'Fira Sans', sans-serif", lineHeight: 1.6 }}
+              style={{ color: C.text, fontFamily: "var(--font-body)", lineHeight: 1.6 }}
             >
               {o.thesis}
             </div>
@@ -1619,7 +1623,7 @@ function OpportunityCard({ o, onSelect, hasMimi = false, onMimi, newsCount = 0, 
                 <li
                   key={i}
                   className="flex gap-1.5 text-[13px]"
-                  style={{ color: C.muted, fontFamily: "'Fira Sans', sans-serif", lineHeight: 1.6 }}
+                  style={{ color: C.muted, fontFamily: "var(--font-body)", lineHeight: 1.6 }}
                 >
                   <span style={{ color: C.short }}>▸</span>
                   <span>{r}</span>
@@ -1646,7 +1650,7 @@ function ReadLine({ Icon, color, text }) {
   return (
     <div
       className="flex gap-2 text-[14px]"
-      style={{ fontFamily: "'Fira Sans', sans-serif", lineHeight: 1.6 }}
+      style={{ fontFamily: "var(--font-body)", lineHeight: 1.6 }}
     >
       <Icon size={14} style={{ color, flexShrink: 0, marginTop: 3 }} />
       <span style={{ color: C.dim }}>{text}</span>
@@ -1667,7 +1671,7 @@ function MimiChip({ ticker, onOpen }) {
       }}
       onKeyDown={(e) => e.stopPropagation()}
       title="檢視 Mimi 原始筆記"
-      className="wr-mimi-chip flex w-fit cursor-pointer items-center gap-1.5 border px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider transition-all duration-200"
+      className="wr-mimi-chip flex w-fit cursor-pointer items-center gap-1.5 border px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider transition-opacity duration-200"
       style={{ borderColor: `${alpha(C.mimi, 0.4)}`, color: C.mimi, background: `${alpha(C.mimi, 0.063)}` }}
     >
       <BookOpen size={13} />
@@ -1690,7 +1694,7 @@ function NewsChip({ ticker, count, onOpen }) {
       }}
       onKeyDown={(e) => e.stopPropagation()}
       title={`檢視 ${ticker} 的近期財經 digest（${count} 篇）`}
-      className="wr-news-chip flex w-fit cursor-pointer items-center gap-1.5 border px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider transition-all duration-200"
+      className="wr-news-chip flex w-fit cursor-pointer items-center gap-1.5 border px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider transition-opacity duration-200"
       style={{ borderColor: `${alpha(C.news, 0.4)}`, color: C.news, background: `${alpha(C.news, 0.063)}` }}
     >
       <Newspaper size={13} />
@@ -1708,7 +1712,7 @@ function ScoreBar({ label, value, color, placeholder = false }) {
       </div>
       <div className="h-1.5 w-full" style={{ background: C.border }}>
         <div
-          className="h-full transition-all duration-500"
+          className="h-full transition-opacity duration-500"
           style={{ width: `${(value ?? 0) * 100}%`, background: color, boxShadow: value ? `0 0 8px ${color}` : 'none' }}
         />
       </div>
@@ -1744,14 +1748,14 @@ function RadarEmpty({ onRescan, rescanning, error }) {
       <div className="font-mono text-sm tracking-widest" style={{ color: C.muted }}>
         目前沒有訊號
       </div>
-      <div className="text-[13px]" style={{ color: C.muted, fontFamily: "'Fira Sans', sans-serif" }}>
+      <div className="text-[13px]" style={{ color: C.muted, fontFamily: "var(--font-body)" }}>
         {error ? `資料源異常 — ${error}` : '市場掃描待執行 / 資料源限流中'}
       </div>
       <button
         type="button"
         onClick={onRescan}
         disabled={rescanning}
-        className="mt-1 flex cursor-pointer items-center gap-1.5 border px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 hover:bg-[var(--ops-deep)]"
+        className="mt-1 flex cursor-pointer items-center gap-1.5 border px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest transition-opacity duration-200 disabled:cursor-not-allowed disabled:opacity-50 hover:bg-[var(--ops-deep)]"
         style={{ borderColor: C.accent, color: C.accent }}
       >
         <RefreshCw size={12} className={rescanning ? 'wr-spin' : ''} />
@@ -1789,7 +1793,7 @@ function PortfolioSwitcher({ portfolios, stats, active, onScope, loading, oppCou
             role="tab"
             aria-selected={on}
             onClick={() => onScope(p)}
-            className="wr-scope-tab flex cursor-pointer flex-col items-start gap-0.5 px-3 py-1.5 transition-all duration-200"
+            className="wr-scope-tab flex cursor-pointer flex-col items-start gap-0.5 px-3 py-1.5 transition-opacity duration-200"
             style={{
               borderWidth: 1,
               borderStyle: 'solid',
@@ -1822,7 +1826,7 @@ function PortfolioSwitcher({ portfolios, stats, active, onScope, loading, oppCou
         role="tab"
         aria-selected={active === TRACKER_SCOPE}
         onClick={() => onScope(TRACKER_SCOPE)}
-        className="wr-scope-tab flex cursor-pointer flex-col items-start gap-0.5 px-3 py-1.5 transition-all duration-200"
+        className="wr-scope-tab flex cursor-pointer flex-col items-start gap-0.5 px-3 py-1.5 transition-opacity duration-200"
         style={{
           borderWidth: 1,
           borderStyle: 'solid',
@@ -1850,7 +1854,7 @@ function PortfolioSwitcher({ portfolios, stats, active, onScope, loading, oppCou
         role="tab"
         aria-selected={marketOn}
         onClick={() => onScope(MARKET_SCOPE)}
-        className="wr-scope-tab flex cursor-pointer flex-col items-start gap-0.5 px-3 py-1.5 transition-all duration-200"
+        className="wr-scope-tab flex cursor-pointer flex-col items-start gap-0.5 px-3 py-1.5 transition-opacity duration-200"
         style={{
           borderWidth: 1,
           borderStyle: 'solid',
@@ -2076,7 +2080,7 @@ function DirectiveCard({ d, holding, onSelect, hasMimi = false, onMimi, newsCoun
       {d.trigger && (
         <div
           className="mt-2 text-[14px]"
-          style={{ color: C.dim, fontFamily: "'Fira Sans', sans-serif", lineHeight: 1.6 }}
+          style={{ color: C.dim, fontFamily: "var(--font-body)", lineHeight: 1.6 }}
         >
           {d.trigger}
         </div>
@@ -2097,7 +2101,7 @@ function DirectiveCard({ d, holding, onSelect, hasMimi = false, onMimi, newsCoun
         </div>
         <div className="h-1.5 w-full" style={{ background: C.border }}>
           <div
-            className="h-full transition-all duration-500"
+            className="h-full transition-opacity duration-500"
             style={{ width: `${(conf ?? 0) * 100}%`, background: confColor, boxShadow: `0 0 8px ${confColor}` }}
           />
         </div>
@@ -2107,7 +2111,7 @@ function DirectiveCard({ d, holding, onSelect, hasMimi = false, onMimi, newsCoun
       {d.thesis && (
         <div
           className="wr-clamp-3 mt-3 text-[14px]"
-          style={{ color: C.dim, fontFamily: "'Fira Sans', sans-serif", lineHeight: 1.6 }}
+          style={{ color: C.dim, fontFamily: "var(--font-body)", lineHeight: 1.6 }}
           title={d.thesis}
         >
           {d.thesis}
@@ -2256,7 +2260,7 @@ function SectorRotation({ sectors }) {
         <CartesianGrid stroke={C.border} horizontal={false} />
         <XAxis
           type="number"
-          tick={{ fill: C.muted, fontSize: 12, fontFamily: 'Fira Code' }}
+          tick={{ fill: C.muted, fontSize: 12, fontFamily: 'var(--font-mono)' }}
           tickFormatter={(v) => `${v}%`}
           stroke={C.border}
         />
@@ -2264,7 +2268,7 @@ function SectorRotation({ sectors }) {
           type="category"
           dataKey="name"
           width={48}
-          tick={{ fill: C.text, fontSize: 13, fontFamily: 'Fira Code' }}
+          tick={{ fill: C.text, fontSize: 13, fontFamily: 'var(--font-mono)' }}
           stroke={C.border}
         />
         <Tooltip
@@ -2272,7 +2276,7 @@ function SectorRotation({ sectors }) {
           contentStyle={{
             background: C.panel,
             border: `1px solid ${C.border}`,
-            fontFamily: 'Fira Code',
+            fontFamily: 'var(--font-mono)',
             fontSize: 13,
             color: C.text,
           }}
@@ -2588,7 +2592,7 @@ function HoldingTile({ h, spark, ext, sig, rank, onSelect }) {
     <button
       type="button"
       onClick={() => onSelect(h.ticker)}
-      className="group relative flex cursor-pointer flex-col overflow-hidden border p-2 text-left transition-all duration-200"
+      className="group relative flex cursor-pointer flex-col overflow-hidden border p-2 text-left transition-opacity duration-200"
       style={{ borderColor: edge, background: C.deep, boxShadow: glow }}
       onMouseEnter={(e) => (e.currentTarget.style.borderColor = C.accent)}
       onMouseLeave={(e) => (e.currentTarget.style.borderColor = edge)}
@@ -2694,7 +2698,7 @@ function PnlTreemap({ holdings, loading }) {
           contentStyle={{
             background: C.panel,
             border: `1px solid ${C.border}`,
-            fontFamily: 'Fira Code',
+            fontFamily: 'var(--font-mono)',
             fontSize: 13,
             color: C.text,
           }}
@@ -2877,13 +2881,13 @@ function MimiSourceModal({ ticker, onClose }) {
                         key={n.title}
                         href={n.obsidian_uri}
                         title={n.path || n.title}
-                        className="wr-mimi-note group flex cursor-pointer items-center gap-2.5 border px-3 py-2.5 transition-all duration-200"
+                        className="wr-mimi-note group flex cursor-pointer items-center gap-2.5 border px-3 py-2.5 transition-opacity duration-200"
                         style={{ borderColor: `${alpha(C.mimi, 0.333)}`, background: `${alpha(C.mimi, 0.051)}` }}
                       >
                         <FileText size={15} className="shrink-0" style={{ color: C.mimi }} />
                         <span
                           className="min-w-0 flex-1 truncate text-[14px]"
-                          style={{ color: C.text, fontFamily: "'Fira Sans', sans-serif" }}
+                          style={{ color: C.text, fontFamily: "var(--font-body)" }}
                         >
                           {n.title}
                         </span>
@@ -2902,7 +2906,7 @@ function MimiSourceModal({ ticker, onClose }) {
                 ) : (
                   <div
                     className="border px-3 py-2.5 text-[13px]"
-                    style={{ borderColor: C.border, background: C.deep, color: C.muted, fontFamily: "'Fira Sans', sans-serif" }}
+                    style={{ borderColor: C.border, background: C.deep, color: C.muted, fontFamily: "var(--font-body)" }}
                   >
                     {unavailable
                       ? '來源檔案讀取受限，無法解析個別筆記連結。'
@@ -2932,7 +2936,7 @@ function MimiSourceModal({ ticker, onClose }) {
                     borderColor: C.amber,
                     color: C.amber,
                     background: `${alpha(C.amber, 0.059)}`,
-                    fontFamily: "'Fira Sans', sans-serif",
+                    fontFamily: "var(--font-body)",
                     lineHeight: 1.6,
                   }}
                 >
@@ -2946,7 +2950,7 @@ function MimiSourceModal({ ticker, onClose }) {
                   className="wr-md text-[14px]"
                   style={{
                     color: C.sub,
-                    fontFamily: "'Fira Sans', sans-serif",
+                    fontFamily: "var(--font-body)",
                     lineHeight: 1.7,
                     // Markdown.jsx is theme-var driven; remap the vars to the war room's ops palette here.
                     '--text-primary': C.text,
@@ -3094,7 +3098,7 @@ function NewsDigestModal({ ticker, articles, onClose }) {
 
                   <h3
                     className="mb-2 text-[15px] font-semibold"
-                    style={{ color: C.text, fontFamily: "'Fira Sans', sans-serif", lineHeight: 1.5 }}
+                    style={{ color: C.text, fontFamily: "var(--font-body)", lineHeight: 1.5 }}
                   >
                     {a.title}
                   </h3>
@@ -3104,7 +3108,7 @@ function NewsDigestModal({ ticker, articles, onClose }) {
                       className="wr-md text-[14px]"
                       style={{
                         color: C.sub,
-                        fontFamily: "'Fira Sans', sans-serif",
+                        fontFamily: "var(--font-body)",
                         lineHeight: 1.6,
                         // Markdown.jsx is theme-var driven; remap to the war room's ops palette.
                         '--text-primary': C.text,
@@ -3125,7 +3129,7 @@ function NewsDigestModal({ ticker, articles, onClose }) {
                       href={a.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="wr-news-link mt-3 inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider transition-all duration-200"
+                      className="wr-news-link mt-3 inline-flex cursor-pointer items-center gap-1.5 border px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-wider transition-opacity duration-200"
                       style={{ borderColor: `${alpha(C.news, 0.333)}`, color: C.news, background: `${alpha(C.news, 0.051)}` }}
                     >
                       <ExternalLink size={12} />
@@ -3150,7 +3154,7 @@ function MimiField({ label, value, color }) {
       </span>
       <span
         className="text-[14px]"
-        style={{ color: value ? color : C.muted, fontFamily: "'Fira Sans', sans-serif", lineHeight: 1.6 }}
+        style={{ color: value ? color : C.muted, fontFamily: "var(--font-body)", lineHeight: 1.6 }}
       >
         {value || '—'}
       </span>
@@ -3166,7 +3170,7 @@ function EmptyState() {
       <div className="font-mono text-sm tracking-widest" style={{ color: C.muted }}>
         今天沒有指令
       </div>
-      <div className="text-[13px]" style={{ color: C.muted, fontFamily: "'Fira Sans', sans-serif" }}>
+      <div className="text-[13px]" style={{ color: C.muted, fontFamily: "var(--font-body)" }}>
         戰情分析尚未執行
       </div>
     </div>

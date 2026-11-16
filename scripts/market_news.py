@@ -39,6 +39,12 @@ from zoneinfo import ZoneInfo
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+# 全系統共用的 claude 精簡旗標（Arthur_App/scripts/lib/claude_guard.py）
+_GUARD_LIB = PROJECT_ROOT.parent / "scripts" / "lib"
+if str(_GUARD_LIB) not in sys.path:
+    sys.path.insert(0, str(_GUARD_LIB))
+import claude_guard as _guard  # noqa: E402
+
 from backend.app.config import settings
 # 個股新聞與 /api/stocks/{ticker}/news 同一個 Google News RSS 來源（含記憶體快取）
 from backend.app.routers.news import _fetch_news
@@ -214,9 +220,63 @@ def _is_noise(item: dict) -> bool:
     return bool(TITLE_BLOCK_RE.search(item.get("title") or ""))
 
 
+# ── 專業／官方 RSS（2026-11-14 從 stock digest 的 horizon 併過來）───────────────
+# horizon 每天 07:00 另跑一套 gpt-4o-mini 新聞摘要，跟本檔回答同一個問題（今天我的股票
+# 發生什麼事）。它的 rss 清單裡 "XXX News" 全是 Google News 搜尋，本檔已經在抓；
+# 真正多出來的只有 Fed、DigiTimes、Next Platform、Damodaran 這幾個非個股來源 ——
+# 直接讀 horizon 的設定檔（清單只維護一份），併進「大盤」素材。
+HORIZON_CONFIG = PROJECT_ROOT.parent / "arthur_knowledge_assistant" / "digest" / "stock" / "horizon" / "data" / "config.json"
+PER_FEED = 5
+
+
+def load_extra_feeds() -> list[dict]:
+    try:
+        cfg = json.loads(HORIZON_CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"[news] 讀不到 horizon RSS 清單（略過）：{e}")
+        return []
+    return [f for f in (cfg.get("sources", {}).get("rss") or [])
+            if f.get("enabled", True) and f.get("category") != "stock-news" and f.get("url")]
+
+
+def _fetch_rss(url: str, limit: int, source: str) -> list[dict]:
+    """一般 RSS 2.0 / Atom feed → 跟 _fetch_news 同格式的 items。"""
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+
+    import requests
+    resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+    resp.raise_for_status()
+    root = ET.fromstring(resp.content)
+    out: list[dict] = []
+    for it in root.iter():
+        tag = it.tag.rsplit("}", 1)[-1]
+        if tag not in ("item", "entry"):
+            continue
+        title = (it.findtext("title") or it.findtext("{*}title") or "").strip()
+        link = it.findtext("link")
+        if not link:
+            el = it.find("{*}link")
+            link = el.get("href") if el is not None else None
+        raw = (it.findtext("pubDate") or it.findtext("{*}published") or it.findtext("{*}updated") or "")
+        published = None
+        try:
+            published = parsedate_to_datetime(raw).isoformat() if raw and not raw[:4].isdigit() \
+                else (datetime.fromisoformat(raw.replace("Z", "+00:00")).isoformat() if raw else None)
+        except (TypeError, ValueError):
+            pass
+        if title:
+            out.append({"title": title, "url": (link or "").strip(), "source": source, "published_at": published})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def _fetch_one(job: dict) -> tuple[dict, list[dict]]:
     """job → (job, items)。抓不到一律回空，不中斷整批。"""
     try:
+        if job.get("rss"):
+            return job, _fetch_rss(job["rss"], job["limit"], job["bucket"])
         return job, _fetch_news(job["query"], job["limit"], job.get("lang", "en"))
     except Exception as e:                              # HTTPException / 網路 / XML 都吃掉
         print(f"[news] 抓取失敗（略過）{job['bucket']}：{e}")
@@ -228,6 +288,10 @@ def collect_headlines(specs: list[dict], hours: int) -> list[dict]:
     jobs: list[dict] = [
         {"kind": "market", "bucket": label, "query": query, "limit": PER_QUERY, "lang": "en"}
         for label, query in MARKET_QUERIES
+    ]
+    jobs += [
+        {"kind": "market", "bucket": f["name"], "rss": f["url"], "limit": PER_FEED}
+        for f in load_extra_feeds()
     ]
     jobs += [
         {"kind": "ticker", "bucket": spec["ticker"], "query": spec["query"],
@@ -464,9 +528,15 @@ def build_briefing(
 
 # ── claude runner（單輪、不開工具）──────────────────────────────────────────────
 
+_NEWS_SYSTEM = ("你是 Arthur 的市場新聞編輯，只做新聞策展、不給買賣建議。"
+                "只依使用者提供的素材清單作答，連結只用 refs 編號、不要自己寫網址，嚴格照要求的 JSON 格式輸出。")
+
+
 def run_claude(briefing: str, model: str, timeout: int = 600) -> str | None:
     """單輪 claude -p，只做策展。任何失敗都回 None，由呼叫端退回未策展模式。"""
-    cmd = ["claude", "-p", briefing, "--model", model, "--output-format", "json"]
+    # 單輪、不開工具：精簡旗標把固定前綴從 ~55.8k 降到幾百 token（見 claude_guard.oneshot_args）
+    cmd = ["claude", "-p", briefing, "--model", model, "--output-format", "json",
+           *_guard.oneshot_args(_NEWS_SYSTEM)]
     print(f"[claude] 啟動市場編輯（model={model}, 簡報 {len(briefing):,} chars）...")
     try:
         result = subprocess.run(
@@ -645,6 +715,7 @@ def main() -> None:
     parser.add_argument("--hours", type=int, default=DEFAULT_HOURS,
                         help=f"新聞時間窗小時數（預設 {DEFAULT_HOURS}）")
     parser.add_argument("--telegram", action="store_true", help="另外推一則 Telegram 精華")
+    parser.add_argument("--bundle", action="store_true", help="交給 morning_push 合併成一則晨報（盤後管線用）")
     args = parser.parse_args()
 
     analysis_date = (
@@ -710,7 +781,11 @@ def main() -> None:
     save(payload, analysis_date)
     print(f"[news] 完成：{len(items)}/{len(pool)} 則{'（AI 策展）' if curated else '（未策展）'}")
 
-    if args.telegram:
+    if args.bundle:
+        from scripts import morning_bundle
+        morning_bundle.save(morning_bundle.morning_date(), "market_news", build_telegram(payload))
+        print("[bundle] 新聞段落已落地（morning_push 會合併送出）")
+    elif args.telegram:
         try:
             send_telegram(build_telegram(payload))
         except Exception as e:

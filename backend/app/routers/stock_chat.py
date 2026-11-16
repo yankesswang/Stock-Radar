@@ -110,20 +110,47 @@ def _last_two_closes(symbol: str) -> tuple[float, float | None] | None:
     return None
 
 
-def _sec_quote(ticker: str) -> str | None:
-    labels = {ticker: ticker, "SPY": "S&P 500", "QQQ": "Nasdaq 100", "^VIX": "VIX"}
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        quotes = dict(zip(labels, ex.map(_last_two_closes, labels)))
+def _last_two_closes_dated(symbol: str) -> tuple[float, float | None, str | None] | None:
+    """最新兩個收盤與最後一根 K 線日期，讓不同來源能先對齊時間再解讀。"""
+    from .chart import _fetch_yahoo_chart_df
+    import yfinance as yf
 
-    L = ["## 最新報價與大盤"]
+    for fetch in (lambda: _fetch_yahoo_chart_df(symbol, "5d", "1d"),
+                  lambda: yf.Ticker(symbol).history(period="5d", auto_adjust=True)):
+        try:
+            df = fetch()
+        except Exception:
+            continue
+        if df.empty:
+            continue
+        closes = df["Close"].dropna().astype(float)
+        if len(closes) < 1:
+            continue
+        raw_date = closes.index[-1]
+        as_of = raw_date.strftime("%Y-%m-%d") if hasattr(raw_date, "strftime") else str(raw_date)[:10]
+        return (float(closes.iloc[-1]),
+                float(closes.iloc[-2]) if len(closes) >= 2 else None,
+                as_of)
+    return None
+
+
+def _sec_quote(ticker: str) -> str | None:
+    from src.quotes import get_quotes
+
+    labels = {ticker: ticker, "SPY": "S&P 500", "QQQ": "Nasdaq 100", "^VIX": "VIX"}
+    quotes = get_quotes(list(labels), use_cache=False)
+
+    L = ["## 盤中行情與大盤（Yahoo regularMarketPrice；不是昨日收盤快取）"]
     for sym, label in labels.items():
         q = quotes.get(sym)
         if not q:
             L.append(f"- {label}: 取不到報價")
             continue
-        last, prev = q
-        chg = f"（{(last - prev) / prev * 100:+.2f}%）" if prev else ""
-        L.append(f"- {label}: {last:.2f}{chg}")
+        ccy = q.get("currency") or "USD"
+        chg = f"（{q['change_percent']:+.2f}%）" if q.get("change_percent") is not None else ""
+        L.append(f"- {label}: {q['price']:.2f} {ccy}{chg}｜市場 {q.get('market_state') or 'UNKNOWN'}"
+                 f"｜報價時間 {q.get('as_of') or q.get('last_date') or '—'}"
+                 f"｜前收 {_fmt(q.get('previous_close'))}｜來源 Yahoo {q.get('source')}")
     return "\n".join(L)
 
 
@@ -216,7 +243,7 @@ def _sec_valuation(ticker: str) -> str | None:
         db.close()
     if not v:
         return None
-    L = [f"## 估值（stock-radar DB，{company}）"]
+    L = [f"## 估值（stock-radar DB，{company}；快照日 {v.get('snapshot_date') or '—'}）"]
     if v.get("industry"):
         L.append(f"- 產業分組：{v['industry']}")
     if v.get("pe_median_price") is not None:
@@ -510,16 +537,20 @@ _INDEX_SYMBOLS = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "DIA": "Dow 30",
 
 
 def _sec_market_quote() -> str | None:
-    with ThreadPoolExecutor(max_workers=len(_INDEX_SYMBOLS)) as ex:
-        quotes = dict(zip(_INDEX_SYMBOLS, ex.map(_last_two_closes, _INDEX_SYMBOLS)))
-    L = ["## 指數快照"]
+    from src.quotes import get_quotes
+
+    quotes = get_quotes(list(_INDEX_SYMBOLS), use_cache=False)
+    L = ["## 指數盤中快照（Yahoo regularMarketPrice；不是昨日收盤快取）"]
     for sym, label in _INDEX_SYMBOLS.items():
         q = quotes.get(sym)
         if not q:
             L.append(f"- {label}: 取不到報價")
             continue
-        last, prev = q
-        L.append(f"- {label}: {last:.2f}" + (f"（{(last - prev) / prev * 100:+.2f}%）" if prev else ""))
+        chg = f"（{q['change_percent']:+.2f}%）" if q.get("change_percent") is not None else ""
+        L.append(f"- {label}: {q['price']:.2f} {q.get('currency') or 'USD'}{chg}"
+                 f"｜市場 {q.get('market_state') or 'UNKNOWN'}"
+                 f"｜報價時間 {q.get('as_of') or q.get('last_date') or '—'}"
+                 f"｜前收 {_fmt(q.get('previous_close'))}｜來源 Yahoo {q.get('source')}")
     return "\n".join(L)
 
 
@@ -623,10 +654,154 @@ def _sec_my_portfolio() -> str | None:
     L = [f"## 我的持倉組合（{len(rows)} 檔，成本口徑）"]
     for t, p in rows[:40]:
         cost = (p.get("shares") or 0) * (p.get("avg_cost") or 0)
-        L.append(f"- {t}: {p.get('shares')} 股｜均價 ${p.get('avg_cost')}｜成本 {_fmt(cost, 'money')}")
+        currency = "TWD" if t.upper().endswith(".TW") else "USD"
+        money = "NT$" if currency == "TWD" else "$"
+        L.append(f"- {t}: {p.get('shares')} 股｜幣別 {currency}｜均價 {money}{p.get('avg_cost')}"
+                 f"｜成本 {money}{_fmt(cost, 'money')}")
     if len(rows) > 40:
         L.append(f"- （其餘 {len(rows) - 40} 檔略）")
     return "\n".join(L)
+
+
+_PORTFOLIO_DECISION_TTL = 300
+_portfolio_decision_cache: tuple[float, str] | None = None
+_portfolio_decision_lock = threading.Lock()
+
+
+def _sane_fair_value(value: object, price: float | None) -> float | None:
+    """擋掉拆股、幣別或欄位錯置造成的荒謬合理價，不交給 LLM 自行猜。"""
+    try:
+        fair = float(value)
+    except (TypeError, ValueError):
+        return None
+    if fair <= 0:
+        return None
+    # 操作建議採保守門檻：低於現價 40% 或高於 2.5 倍通常是拆股未回溯、
+    # EPS 單位或幣別錯置。寧可標成缺資料，也不要拿極端髒值產生加減碼結論。
+    if price and not 0.40 <= fair / price <= 2.50:
+        return None
+    return fair
+
+
+def _portfolio_decision_row(item: tuple[str, dict]) -> dict:
+    """抓一檔持倉的決策欄位；刻意只留跨股比較需要的摘要，避免 prompt 爆量。"""
+    from .ai_analysis import _valuation_context
+    from .portfolio import _fetch_technicals
+
+    ticker, position = item
+    try:
+        technical = _fetch_technicals(ticker) or {}
+    except Exception:
+        technical = {}
+    db = SessionLocal()
+    try:
+        _, valuation = _valuation_context(ticker, db)
+    except Exception:
+        valuation = {}
+    finally:
+        db.close()
+    return {"ticker": ticker, "position": position, "technical": technical,
+            "valuation": valuation}
+
+
+def _sec_portfolio_decisions() -> str | None:
+    """全持倉逐檔的成本、權重、技術點位與估值，供加減碼問題直接比較。"""
+    global _portfolio_decision_cache
+    with _portfolio_decision_lock:
+        hit = _portfolio_decision_cache
+        if hit and time.time() - hit[0] < _PORTFOLIO_DECISION_TTL:
+            return hit[1]
+
+        from .earnings_notes import _positions
+
+        try:
+            positions = _positions()
+        except Exception:
+            return None
+        if not positions:
+            return None
+
+        items = sorted(positions.items())
+        with ThreadPoolExecutor(max_workers=min(8, len(items))) as ex:
+            rows = list(ex.map(_portfolio_decision_row, items))
+
+        # 技術指標用完成的日 K；「現在多少」另外抓 regularMarketPrice，避免開盤後仍拿昨收操作。
+        from src.quotes import _chart_one
+        with ThreadPoolExecutor(max_workers=min(12, len(items))) as ex:
+            live_quotes = dict(zip((t for t, _ in items), ex.map(_chart_one, (t for t, _ in items))))
+        for row in rows:
+            row["live_quote"] = live_quotes.get(row["ticker"]) or {}
+
+        fx_quote = _last_two_closes_dated("TWD=X")
+        twd_per_usd = fx_quote[0] if fx_quote and fx_quote[0] > 0 else None
+
+        # 有行情用最新市值，行情缺漏才退回成本；台股先換成 USD，不能把 TWD 與 USD 直接相加。
+        for row in rows:
+            p, t, q = row["position"], row["technical"], row["live_quote"]
+            shares = p.get("shares") or 0
+            price = q.get("price") if q.get("price") is not None else t.get("price")
+            local_value = shares * (price if price is not None else (p.get("avg_cost") or 0))
+            is_twd = row["ticker"].upper().endswith(".TW")
+            row["value"] = local_value / twd_per_usd if is_twd and twd_per_usd else local_value
+        total_value = sum(r["value"] for r in rows)
+        rows.sort(key=lambda r: -r["value"])
+
+        benchmark = _chart_one("SPY")
+        market_date = benchmark.get("as_of") or benchmark.get("last_date") if benchmark else None
+        technical_count = sum(bool(r["technical"]) for r in rows)
+        valuation_count = sum(any(
+            _sane_fair_value(r["valuation"].get(k), r["technical"].get("price")) is not None
+            for k in ("pe_median_price", "next_year_fair_price")
+        ) for r in rows)
+        L = [f"## 持倉逐檔決策資料（{len(rows)} 檔；行情基準日 {market_date or '最新可得收盤'}）",
+             f"- 覆蓋率：技術面 {technical_count}/{len(rows)}｜估值 {valuation_count}/{len(rows)}；"
+             "權重以最新收盤估算，缺報價時才用成本替代。"
+             + (f"台股按 1 USD = {twd_per_usd:.2f} TWD 換算。" if twd_per_usd else "台股匯率缺失，相關權重僅供參考。"),
+             "- 欄位：現價/成本/未實現報酬/估算權重｜趨勢與動能｜支撐/壓力｜估值快照與合理價。"]
+
+        for row in rows:
+            ticker, p, t, v, q = (row["ticker"], row["position"], row["technical"],
+                                  row["valuation"], row["live_quote"])
+            price = q.get("price") if q.get("price") is not None else t.get("price")
+            avg = p.get("avg_cost")
+            currency = "TWD" if ticker.upper().endswith(".TW") else "USD"
+            money = "NT$" if currency == "TWD" else "$"
+            pnl = ((price - avg) / avg * 100) if price is not None and avg else None
+            weight = row["value"] / total_value * 100 if total_value else None
+            support = (t.get("near_support") or [{}])[0].get("price")
+            resistance = (t.get("near_resistance") or [{}])[0].get("price")
+            trend_bits = [f"RSI {t.get('rsi_14') if t.get('rsi_14') is not None else '—'}",
+                          f"MA20 {money}{_fmt(t.get('ma20'))}", f"MA50 {money}{_fmt(t.get('ma50'))}"]
+            if t.get("breakdowns"):
+                trend_bits.append(f"剛跌破 {money}{t['breakdowns'][0].get('price')}")
+            elif t.get("breakouts"):
+                trend_bits.append(f"剛突破 {money}{t['breakouts'][0].get('price')}")
+
+            fair_values = []
+            for key, label in (("pe_median_price", "5Y PE合理價"),
+                               ("next_year_fair_price", "明年合理價")):
+                fair = _sane_fair_value(v.get(key), price)
+                if fair is not None:
+                    upside = (fair - price) / price * 100 if price else None
+                    fair_values.append(f"{label} {money}{_fmt(fair)}"
+                                       + (f"（相對現價 {upside:+.1f}%）" if upside is not None else ""))
+            valuation_text = "｜".join(fair_values) or "無可用合理價"
+            raw_fairs = [v.get(k) for k in ("pe_median_price", "next_year_fair_price")]
+            if any(x is not None for x in raw_fairs) and not fair_values:
+                valuation_text += "（來源值未通過合理性檢查）"
+
+            L.append(
+                f"- {ticker}: {p.get('shares'):g}股｜幣別 {currency}｜現價 {money}{_fmt(price)}｜成本 {money}{_fmt(avg)}"
+                f"｜報酬 {f'{pnl:+.1f}%' if pnl is not None else '—'}"
+                f"｜權重 {f'{weight:.1f}%' if weight is not None else '—'}"
+                f"｜盤況 {q.get('market_state') or 'UNKNOWN'}｜報價時間 {q.get('as_of') or q.get('last_date') or '—'}"
+                f"；{' / '.join(trend_bits)}｜支撐 {money}{_fmt(support)}｜壓力 {money}{_fmt(resistance)}"
+                f"；估值日 {v.get('snapshot_date') or '—'}｜{valuation_text}"
+            )
+
+        text = "\n".join(L)
+        _portfolio_decision_cache = (time.time(), text)
+        return text
 
 
 def _sec_macro_notes() -> str | None:
@@ -652,6 +827,51 @@ def _sec_macro_notes() -> str | None:
 # 以前只會拿到指數/總經/市場新聞，模型只能回「資料裡沒有」。族群的成分股其實
 # 已經在 stocks 表裡分好組（industries：資安、記憶體、國防航太…），這裡把口語
 # 對到那些組名，再撈整組的漲跌排行與新聞。
+
+
+# ── 選擇權大單（src/options_flow.py）──────────────────────────────────────────
+
+_OPTIONS_FLOW_NOTE = ("> 資料是 CBOE 延遲報價的每口合約當日累計（不是逐筆成交）；買賣方向是收盤成交"
+                      "位置推估。標「新倉確認」的是隔日 OI 結算比對過的，可信度最高。")
+
+
+def _sec_options_flow(ticker: str) -> str | None:
+    from src import options_flow as of
+    r = of.analyze_ticker(ticker)
+    if not r:
+        return None
+    L = [f"## 選擇權大單（交易日 {r['trade_date']}）", _OPTIONS_FLOW_NOTE,
+         f"- 現價 {r['spot']}｜到期 ≥7 天總權利金 {of.fmt_money(r['total_premium'])}"
+         f"（call {of.fmt_money(r['call_premium'])}／put {of.fmt_money(r['put_premium'])}）"
+         f"｜P/C 量比 {r['pc_volume_ratio']}｜週內到期 {of.fmt_money(r['short_dated_premium'])}"
+         f"｜IV30 {r.get('iv30') or '—'}"]
+    L.extend(of.render_ticker_md(r, max_lines=8))
+    for c in r["flags"][3:10]:
+        vo = f"{c['vol_oi']:.1f}" if c["vol_oi"] is not None else "新"
+        L.append(f"  - {of.contract_label(c)}｜{c['volume']:,} 口｜{of.fmt_money(c['premium'])}"
+                 f"｜量/OI {vo}｜{of.SIDE_ZH[c['side']]}｜Δ {c['delta']}")
+    conf = r.get("confirmations") or []
+    if conf:
+        L.append(f"- 前一交易日（{r.get('confirmations_date')}）大單的 OI 結算：")
+        for c in conf[:8]:
+            L.append(f"  - {c['label']}｜量 {c['volume']:,}｜OI {c['oi_before']:,}→{c['oi_after']:,}"
+                     f"｜{ {'opened': '新倉確認', 'closed': '平倉', 'unclear': '不明'}[c['verdict']] }")
+    return "\n".join(L)
+
+
+def _sec_market_options_flow() -> str | None:
+    from src import options_flow as of
+    snap = of.load_snapshot()
+    if not snap:
+        return None
+    rows = sorted((r for r in snap["tickers"].values() if r.get("flags")),
+                  key=lambda r: -(r.get("flagged_premium") or 0))
+    L = [f"## 選擇權大單全掃描（交易日 {snap['trade_date']}，{len(snap['tickers'])} 檔）",
+         _OPTIONS_FLOW_NOTE]
+    for r in rows[:12]:
+        tag = {"holding": "持倉", "watchlist": "觀察", "mimi": "Mimi", "core": "權值"}.get(r.get("source"), "")
+        L.append(f"- **{r['ticker']}**（{tag}）{r['insight']['headline']}")
+    return "\n".join(L)
 
 @dataclass(frozen=True)
 class ThemeDef:
@@ -898,6 +1118,37 @@ class SectionDef:
     default: bool = False               # 問題沒點到任何區塊時要不要帶
 
 
+# 給前端的 context manifest。這不是裝飾性文案：使用者要能在送出前知道 LLM
+# 究竟「可以讀什麼」，也要分清楚資料來源與更新節奏。builder 仍是唯一真實來源，
+# 這張表只描述能力，不在這裡重複資料抓取邏輯。
+_SECTION_META: dict[str, dict[str, str]] = {
+    "quote": {"description": "個股、SPY、QQQ、VIX 盤中價格、前收、即時漲跌與市場狀態", "freshness": "每次提問重抓盤中快照", "source": "Yahoo Finance chart"},
+    "technical": {"description": "均線、RSI、MACD、KD、量能、波動、支撐壓力與趨勢評級", "freshness": "近一年日線", "source": "價格與技術指標"},
+    "valuation": {"description": "EPS 推估、合理價、歷史 PE 與目前估值偏離", "freshness": "最新資料快照", "source": "Stock Radar DB"},
+    "pe_history": {"description": "歷史本益比區間與目前所在分位", "freshness": "最新資料快照", "source": "Stock Radar DB"},
+    "dcf": {"description": "現金流折現假設、內在價值與敏感度", "freshness": "最新模型", "source": "DCF 模型"},
+    "financials": {"description": "損益表、資產負債表、現金流與成長率", "freshness": "最新季／年報", "source": "財報資料庫"},
+    "segments": {"description": "產品、業務與地區營收拆分", "freshness": "最新揭露期間", "source": "公司分部資料"},
+    "peers": {"description": "同業估值、獲利能力、成長與排名", "freshness": "最新資料快照", "source": "同業比較引擎"},
+    "news": {"description": "個股近期新聞標題、來源與時間", "freshness": "即時查詢", "source": "Google News"},
+    "earnings_notes": {"description": "法說重點、管理層指引與財報觀察", "freshness": "最新筆記", "source": "財報筆記"},
+    "my_notes": {"description": "你在 Obsidian 寫下的投資論點與觀察", "freshness": "近 180 天", "source": "Obsidian"},
+    "position": {"description": "這檔的股數、平均成本與部位資訊", "freshness": "目前持倉檔", "source": "Portfolio"},
+    "market_quote": {"description": "主要指數與 VIX 的盤中價格、前收、即時漲跌與報價時間", "freshness": "每次提問重抓盤中快照", "source": "Yahoo Finance chart"},
+    "macro": {"description": "殖利率曲線、美元、原油、黃金與總經狀態", "freshness": "最新市場資料", "source": "總經資料源"},
+    "sector_rs": {"description": "美股板塊漲跌、相對強弱與輪動排序", "freshness": "最新交易日", "source": "Sector ETF"},
+    "sector_exposure": {"description": "你的組合在各板塊的集中度與曝險", "freshness": "目前持倉檔", "source": "Portfolio"},
+    "market_news": {"description": "影響市場的最新頭條與事件", "freshness": "即時查詢", "source": "Google News"},
+    "my_portfolio": {"description": "全部持股、股數、均價與成本口徑", "freshness": "目前持倉檔", "source": "Portfolio"},
+    "portfolio_decisions": {"description": "全部持倉逐檔的現價、成本、權重、技術點位與估值，可比較加減碼優先序", "freshness": "行情 5 分鐘快取／估值最新快照", "source": "Portfolio＋技術指標＋Stock Radar DB"},
+    "options_flow": {"description": "這檔的選擇權大單、多空權利金、集中的到期日，以及前一日大單的 OI 新倉確認", "freshness": "CBOE 延遲 15 分鐘，10 分鐘快取", "source": "CBOE delayed quotes"},
+    "market_options_flow": {"description": "持倉＋觀察名單＋權值股的選擇權大單排行", "freshness": "每日盤後快照（台北 05:15）", "source": "CBOE delayed quotes"},
+    "macro_notes": {"description": "你自己寫的總經判斷與市場筆記", "freshness": "近 45 天", "source": "Obsidian"},
+    "theme_movers": {"description": "指定族群成分股的 1 日、5 日、1 月強弱排行", "freshness": "5 分鐘快取", "source": "產業分組＋行情"},
+    "theme_news": {"description": "指定族群與領跌／領漲個股的近期新聞", "freshness": "即時查詢", "source": "Google News"},
+}
+
+
 STOCK_SECTIONS: tuple[SectionDef, ...] = (
     SectionDef("quote", "即時報價", (), _sec_quote, "行情", default=True),
     SectionDef(
@@ -937,9 +1188,13 @@ STOCK_SECTIONS: tuple[SectionDef, ...] = (
                _sec_my_notes, "我的觀點", default=True),
     SectionDef("position", "我的持倉", ("持倉", "部位", "成本", "加碼", "減碼", "賣掉", "抱", "套牢", "獲利了結"),
                _sec_position, "我的觀點", default=True),
+    SectionDef("options_flow", "選擇權大單", ("選擇權", "期權", "大單", "權利金", "未平倉", "put", "call", "聰明錢", "主力", "smart money", "options", "異常交易"),
+               _sec_options_flow, "籌碼"),
 )
 
 MARKET_SECTIONS: tuple[SectionDef, ...] = (
+    SectionDef("market_options_flow", "選擇權大單排行", ("選擇權", "期權", "大單", "權利金", "未平倉", "put", "call", "聰明錢", "主力", "smart money", "options", "異常交易"),
+               _sec_market_options_flow, "籌碼", scope="market"),
     SectionDef("market_quote", "指數快照", ("大盤", "指數", "spy", "qqq", "nasdaq", "標普", "道瓊",
                                             "羅素", "vix", "恐慌", "市場"),
                _sec_market_quote, "大盤", scope="market", default=True),
@@ -957,6 +1212,10 @@ MARKET_SECTIONS: tuple[SectionDef, ...] = (
     SectionDef("my_portfolio", "我的持倉組合", ("我的持倉", "我的部位", "組合", "整體部位", "全部持股",
                                                 "資產配置", "曝險", "風險"),
                _sec_my_portfolio, "我的觀點", scope="market"),
+    SectionDef("portfolio_decisions", "持倉決策資料", (
+        "我的部位", "我的持倉", "整體部位", "全部持股", "投資組合", "組合該調整",
+        "調整部位", "配置建議", "部位分析", "持倉裡", "持倉中",
+    ), _sec_portfolio_decisions, "我的觀點", scope="market"),
     SectionDef("macro_notes", "我的總經筆記", ("我的", "筆記", "觀點", "看法", "當初", "之前"),
                _sec_macro_notes, "我的觀點", scope="market"),
 )
@@ -1100,6 +1359,81 @@ def route_sections(question: str, has_ticker: bool,
     return stock_keys, market_keys
 
 
+def plan_sections(question: str, has_ticker: bool, intent: str,
+                  page_context: dict[str, str]) -> tuple[list[str], list[str], str]:
+    """讓小模型依問題挑 context；規則路由只在 planner 不可用時接手。
+
+    頁面只是一個弱提示，不能限制資料範圍。planner 永遠看得到完整 stock / market
+    manifest，因此可以為個股題補總經，也可以在市場題中主動加入持倉與個人筆記。
+    """
+    fallback = lambda: (*route_sections(
+        question, has_ticker, market_context=intent != "stock"
+    ), "fallback")
+    if _guard.blocked_until():
+        return fallback()
+
+    capabilities = [
+        {
+            "key": s.key,
+            "scope": s.scope,
+            "label": s.label,
+            "description": _SECTION_META.get(s.key, {}).get("description", ""),
+        }
+        for s in STOCK_SECTIONS + MARKET_SECTIONS
+    ]
+    prompt = f"""你是 Stock Radar 的 context planner。只規劃資料，不回答投資問題。
+根據使用者問題，從 manifest 選出足以產生完整、有依據答案的資料區塊。
+
+規則：
+- 頁面是弱提示，不得因為使用者在哪個頁面就限制資料。
+- 可以同時選個股與大盤資料；涉及持倉、成本、我的看法時要選個人資料。
+- 問整體持倉的加碼、減碼、點位、估值或操作優先序時，必選 portfolio_decisions；
+  它已包含全持倉逐檔技術面與估值，不需要單一 ticker。
+- 不要只選最表面的單一區塊；需要比較、因果或決策時補齊交叉驗證資料。
+- stock scope 只有在問題有個股標的時可選；market scope 隨時可選。
+- 每個 scope 最多 10 個。只輸出 JSON，不要 markdown。
+
+問題：{question}
+有個股標的：{has_ticker}
+已判斷意圖：{intent}
+目前頁面（僅輔助）：{page_context['label']}
+manifest：{json.dumps(capabilities, ensure_ascii=False)}
+
+格式：{{"stock":["key"],"market":["key"],"reason":"一句短理由"}}"""
+    cmd = [
+        "claude", "-p", prompt, "--output-format", "json", "--model", "haiku",
+        # 精簡旗標：不帶工具／MCP／skills／CLAUDE.md（固定前綴 ~55.8k → 幾百 token）
+        *_guard.oneshot_args("你是 Stock Radar 的 context planner。只輸出要求的 JSON。"),
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=30,
+            cwd=str(settings.PROJECT_ROOT), check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return fallback()
+        envelope = json.loads(proc.stdout)
+        raw = envelope.get("result", "") if isinstance(envelope, dict) else ""
+        if isinstance(raw, dict):
+            choice = raw
+        else:
+            text = str(raw).strip()
+            choice = json.loads(text[text.find("{"):text.rfind("}") + 1])
+        stock_allowed = {s.key for s in STOCK_SECTIONS}
+        market_allowed = {s.key for s in MARKET_SECTIONS}
+        stock_keys = [k for k in choice.get("stock", []) if has_ticker and k in stock_allowed][:10]
+        market_keys = [k for k in choice.get("market", []) if k in market_allowed][:10]
+        if has_ticker and stock_keys and "quote" not in stock_keys:
+            stock_keys.insert(0, "quote")
+        if (not has_ticker or market_keys or intent != "stock") and "market_quote" not in market_keys:
+            market_keys.insert(0, "market_quote")
+        if not stock_keys and not market_keys:
+            return fallback()
+        return stock_keys, market_keys, "ai"
+    except (FileNotFoundError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
+        return fallback()
+
+
 def gather(scoped_keys: list[str]) -> dict[str, str]:
     """平行撈區塊。key 是 `TICKER:key`（逐檔）或 `*:key`（大盤），回傳同樣的 key。
 
@@ -1134,6 +1468,68 @@ def _label_of(scoped: str) -> str:
     return label if owner == "*" else f"{owner} {label}"
 
 
+def _reference_records(blocks: dict[str, str]) -> list[dict]:
+    """把實際送進 LLM 的區塊轉成可顯示、可核對的 references；不是讓模型自報來源。"""
+    refs = []
+    for idx, (scoped, content) in enumerate(blocks.items(), 1):
+        owner, key = scoped.split(":", 1)
+        meta = _SECTION_META.get(key, {})
+        lines = [line.strip() for line in content.splitlines() if line.strip()]
+        dates = re.findall(r"20\d{2}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2})?)?", content)
+        refs.append({
+            "id": f"R{idx}",
+            "scoped_key": scoped,
+            "label": _label_of(scoped),
+            "owner": "大盤 / 共用" if owner == "*" else owner,
+            "source": meta.get("source", "Stock Radar"),
+            "freshness": meta.get("freshness", ""),
+            "as_of": dates[0] if dates else None,
+            # UI 顯示的是實際 context 摘要，不是模型事後改寫；限制長度避免 SSE 事件過大。
+            "excerpt": "\n".join(lines[:10])[:1800],
+        })
+    return refs
+
+
+_PAGE_LABELS = {
+    "financials": ("三大財報", "使用者正在檢視損益表、資產負債表或現金流量表"),
+    "statistics": ("關鍵統計", "使用者正在檢視公司的關鍵統計數據"),
+    "ratios": ("財務比率", "使用者正在檢視獲利、效率、流動性與槓桿比率"),
+    "forecast": ("分析師預估", "使用者正在檢視營收與 EPS 預估"),
+    "dcf": ("DCF 模型", "使用者正在檢視內在價值與敏感度假設"),
+    "pe": ("PE 歷史", "使用者正在檢視歷史本益比區間"),
+    "options": ("選擇權", "使用者正在檢視選擇權市場資料"),
+    "peers": ("同業比較", "使用者正在比較同產業公司"),
+    "segments": ("分部門", "使用者正在檢視產品、業務或地區營收拆分"),
+    "earnings-notes": ("財報筆記", "使用者正在檢視法說與財報筆記"),
+    "ai": ("AI 分析", "使用者正在檢視既有的決策摘要"),
+}
+
+
+def _page_context(path: str | None, ticker: str | None) -> dict[str, str]:
+    """把前端路由轉成可控、不可注入的頁面語境；不把原始 path 直接塞進 prompt。"""
+    clean = (path or "").split("?", 1)[0].strip()[:160]
+    if ticker:
+        parts = [p for p in clean.split("/") if p]
+        section = parts[2] if len(parts) > 2 and parts[0] == "stock" else "overview"
+        label, hint = _PAGE_LABELS.get(
+            section, ("個股總覽", "使用者正在檢視這檔股票的總覽與行情")
+        )
+        return {"path": clean or f"/stock/{ticker}", "label": f"{ticker} · {label}", "hint": hint}
+
+    market_pages = {
+        "/macro": ("總經儀表板", "使用者正在檢視利率、美元與總經環境"),
+        "/sectors": ("板塊強弱", "使用者正在檢視市場板塊輪動"),
+        "/portfolios": ("投資組合", "使用者正在檢視自己的整體持倉"),
+        "/war-room": ("市場戰情室", "使用者正在檢視今日市場摘要與新聞"),
+        "/review": ("盤後復盤", "使用者正在檢視盤後結論與機會掃描"),
+        "/watchlists": ("觀察清單", "使用者正在檢視追蹤標的"),
+        "/signals": ("訊號清單", "使用者正在檢視技術與事件訊號"),
+        "/earnings": ("財報日曆", "使用者正在檢視近期財報事件"),
+    }
+    label, hint = market_pages.get(clean, ("市場總覽", "使用者正在檢視 Stock Radar 的市場資訊"))
+    return {"path": clean or "/", "label": label, "hint": hint}
+
+
 # ══ Prompt ════════════════════════════════════════════════════════════════════
 
 _RULES = """你是 Arthur 的投資研究助理，在 stock-radar 裡回答問題。範圍可能是單一個股、
@@ -1143,19 +1539,29 @@ _RULES = """你是 Arthur 的投資研究助理，在 stock-radar 裡回答問�
 1. 只根據下面提供的資料回答。資料裡沒有的數字**絕對不要編**——沒有就直說「這裡沒有這項資料」，
    並指出該去哪找（例如「三大財報要先跑 scripts/earnings/fetch_financials.py」）。
 2. 每個數字都要帶單位與期間（例如「FY2025 毛利率 46.2%」而不是「毛利率 46」）。
-3. 先給結論，再給依據。用繁體中文、條列為主，除非我要求否則控制在 400 字內。
+3. 先給結論，再給依據。用繁體中文、條列為主；一般問題約 600 字內，完整組合操作可到 1200 字。
 4. 比較多檔時要直接給排序或勝負，不要每檔各講一段就結束。
 5. 提到我自己的筆記／論點／持倉時要標明那是我的，並且明講現在的數據跟當初的判斷是否一致。
 6. 不要重述整段資料，我看得到頁面；只講能回答問題的那部分。
 7. 結尾用一行「依據：」列出你用到的資料區塊名稱。
 8. 不要使用任何工具或讀取檔案，直接根據提供的資料回答。
 9. 問某個族群／類股為什麼漲跌時：先點名動最大的幾檔與幅度、族群中位數對比 SPY（是族群自己的事還是大盤拖累），
-   再用新聞標題歸納原因；新聞看不出原因就直說，不要把無關新聞硬湊成理由。"""
+   再用新聞標題歸納原因；新聞看不出原因就直說，不要把無關新聞硬湊成理由。
+10. 所有來源先對齊日期：盤中行情以「報價時間／市場狀態」為準，日線技術指標以最近完成交易日為準，
+    估值以「快照日」為準，新聞只能解釋其標示日期的事件。
+    若日期不同或內容矛盾，明確指出時間差，不能自行挑一個版本，也不能用舊新聞描述最新一個交易日。
+11. 問加減碼或組合調整時，必須輸出「減碼優先／續抱觀察／加碼候選」排序；每個動作都要同時引用
+    部位權重、技術條件（支撐/壓力/均線至少一項）與估值。資料足夠時給分批觸發條件，不要只叫使用者去別頁查看。
+12. 不把新聞直接當買賣訊號，不把成本權重誤稱市值權重；清楚區分資料事實、你的推論與仍缺少的欄位。
+13. 重要事實與每個操作建議後面要引用提供的 Reference ID，例如 [R2]。回答末尾固定輸出：
+    「判斷依據」：用 3–6 點寫出可核對的「資料事實 → 解讀 → 操作條件」；
+    「References」：列出實際引用的 [R#] 與名稱。這是決策依據摘要，不要聲稱展示內部思維鏈。"""
 
 
 def _build_prompt(tickers: list[str], themes: list[str], question: str, blocks: dict[str, str],
                   missing: list[str], first_turn: bool, page_ticker: str | None = None,
-                  intent: str = "stock") -> str:
+                  intent: str = "stock", page_context: dict[str, str] | None = None,
+                  references: list[dict] | None = None) -> str:
     now = datetime.now(TAIPEI_TZ).strftime("%Y-%m-%d %H:%M 台北時間")
     scope = "、".join(tickers) if tickers else "大盤 / 總經（不限單一個股）"
     if themes:
@@ -1166,12 +1572,26 @@ def _build_prompt(tickers: list[str], themes: list[str], question: str, blocks: 
         scope += f"（這題同時問大盤與 {page_ticker}：先講大盤/總經面，再落到對 {page_ticker} 的具體影響）"
     L: list[str] = []
     if first_turn:
-        L += [_RULES, "", f"# 這次的範圍：{scope}", f"資料時間：{now}", ""]
+        # _RULES 改放 system prompt（_stream_claude），每段對話都一樣 → 前綴可吃快取
+        L += [f"# 這次的範圍：{scope}", f"資料時間：{now}", ""]
     else:
         # 追問時別讓模型去描述「這輪收到了什麼資料」—— 使用者要的是答案，
         # 不是我們送了什麼進去的說明（實測它真的會拿這件事當回答開頭）
         L += [f"（追問，範圍 {scope}，資料時間 {now}。先前給過的資料與規則仍然有效；"
               "下面若有區塊，是這次才補上的。直接回答問題，不要說明你收到哪些資料。）", ""]
+
+    if page_context:
+        L += [f"# 使用者目前頁面：{page_context['label']}",
+              page_context["hint"] + "。這只是操作語境，不代表你能看到頁面上未提供的數字。", ""]
+
+    ref_ids = {r["scoped_key"]: r["id"] for r in (references or [])}
+
+    def add_block(scoped: str) -> None:
+        rid = ref_ids.get(scoped)
+        if rid:
+            meta = _SECTION_META.get(_key_of(scoped), {})
+            L.append(f"### Reference [{rid}]｜{_label_of(scoped)}｜來源 {meta.get('source', 'Stock Radar')}")
+        L.extend([blocks[scoped], ""])
 
     # 逐檔的資料照 ticker 分段，多檔時標題分隔 —— 不然模型會把兩家的數字混在一起
     for t in tickers:
@@ -1183,7 +1603,7 @@ def _build_prompt(tickers: list[str], themes: list[str], question: str, blocks: 
         for s in SECTIONS:
             k = f"{t}:{s.key}"
             if k in blocks:
-                L += [blocks[k], ""]
+                add_block(k)
 
     for th in themes:
         if not any(k.startswith(f"{th}:") for k in blocks):
@@ -1192,7 +1612,7 @@ def _build_prompt(tickers: list[str], themes: list[str], question: str, blocks: 
         for s in THEME_SECTIONS:
             k = f"{th}:{s.key}"
             if k in blocks:
-                L += [blocks[k], ""]
+                add_block(k)
 
     market = [k for k in blocks if k.startswith("*:")]
     if market:
@@ -1201,7 +1621,7 @@ def _build_prompt(tickers: list[str], themes: list[str], question: str, blocks: 
         for s in SECTIONS:
             k = f"*:{s.key}"
             if k in blocks:
-                L += [blocks[k], ""]
+                add_block(k)
 
     if missing:
         L.append("## 沒有資料的區塊")
@@ -1228,7 +1648,9 @@ def _stream_claude(prompt: str, resume_id: str | None = None) -> Iterator[tuple[
 
     cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
            "--include-partial-messages", "--model", _MODEL,
-           "--disallowed-tools", "Bash", "Edit", "Write", "NotebookEdit", "Task"]
+           # 規則第 8 條本來就是「不要用任何工具」→ 直接不載工具；_RULES 當 system prompt。
+           # persist=True：續問要 --resume。
+           *_guard.oneshot_args(_RULES, persist=True)]
     if resume_id:
         cmd += ["--resume", resume_id]
 
@@ -1340,7 +1762,7 @@ def _session_out(s: ChatSession, preview: str = "", count: int = 0) -> dict:
 
 
 def _prepare(page_ticker: str | None, question: str, session_id: int | None,
-             force_sections: list[str] | None) -> dict:
+             force_sections: list[str] | None, page: str | None = None) -> dict:
     """決定範圍與區塊 → 撈資料 → 組 prompt → 存使用者那則訊息。"""
     db = SessionLocal()
     try:
@@ -1362,15 +1784,18 @@ def _prepare(page_ticker: str | None, question: str, session_id: int | None,
         intent = classify_intent(question, page_ticker, named, themes)
         # 在個股頁單純問大盤：這檔的技術面/估值/持倉都不撈，不然答案會被拉回這檔
         tickers = named if intent == "market" else resolve_tickers(question, page_ticker)
+        page_ctx = _page_context(page, page_ticker)
         forced = [k for k in (force_sections or []) if k in _BY_KEY]
         if forced:
             stock_keys = [k for k in forced if _BY_KEY[k].scope == "stock"]
             market_keys = [k for k in forced if _BY_KEY[k].scope == "market"]
+            routing = "custom"
             if stock_keys and not tickers and page_ticker:
                 tickers = [page_ticker]              # 手動勾了逐檔區塊，就是要這檔
         else:
-            stock_keys, market_keys = route_sections(question, bool(tickers),
-                                                     market_context=intent != "stock")
+            stock_keys, market_keys, routing = plan_sections(
+                question, bool(tickers), intent, page_ctx
+            )
         if themes and "sector_rs" not in market_keys:
             market_keys.append("sector_rs")      # 族群漲跌要能對照所屬大板塊
 
@@ -1385,8 +1810,10 @@ def _prepare(page_ticker: str | None, question: str, session_id: int | None,
 
         blocks = gather(todo)
         missing = [k for k in todo if k not in blocks]
+        references = _reference_records(blocks)
         prompt = _build_prompt(tickers, themes, question, blocks, missing, first_turn,
-                               page_ticker=page_ticker, intent=intent)
+                               page_ticker=page_ticker, intent=intent, page_context=page_ctx,
+                               references=references)
 
         user_msg = ChatMessage(session_id=sess.id, ticker=scope_label, role="user",
                                content=question, topics=",".join(_topics_for(want)),
@@ -1401,11 +1828,15 @@ def _prepare(page_ticker: str | None, question: str, session_id: int | None,
             "tickers": tickers,
             "themes": themes,
             "intent": intent,
+            "page_context": page_ctx,
+            "context_mode": "custom" if forced else "auto",
+            "context_routing": routing,
             "resume_id": sess.claude_session_id or None,
             "prompt": prompt,
             "keys": want,
             "used": list(blocks),
             "missing": missing,
+            "references": references,
             "user_message_id": user_msg.id,
         }
     finally:
@@ -1624,7 +2055,7 @@ _MARKET_SUGGESTIONS = [
 
 
 @router.get("/suggestions")
-def suggestions(ticker: str | None = None) -> dict:
+def suggestions(ticker: str | None = None, page: str | None = None) -> dict:
     """建議問題。有 ticker 給個股題目，沒有就給大盤 / 總經題目。"""
     t = _clean_ticker(ticker)
     table = _STOCK_SUGGESTIONS if t else _MARKET_SUGGESTIONS
@@ -1632,8 +2063,11 @@ def suggestions(ticker: str | None = None) -> dict:
         "scope": t or MARKET,
         "groups": [{"topic": topic, "items": [q.replace("{T}", t or "") for q in items]}
                    for topic, items in table],
-        "sections": [{"key": s.key, "label": s.label, "topic": s.topic, "scope": s.scope}
-                     for s in SECTIONS],
+        "page_context": _page_context(page, t),
+        "sections": [{
+            "key": s.key, "label": s.label, "topic": s.topic, "scope": s.scope,
+            "default": s.default, **_SECTION_META.get(s.key, {}),
+        } for s in SECTIONS],
     }
 
 
@@ -1647,11 +2081,12 @@ def stream_ask(
     ticker: str | None = Query(None, description="所在個股頁；留空 = 大盤 / 總經"),
     session_id: int | None = Query(None, description="續問既有對話"),
     sections: str | None = Query(None, description="逗號分隔，手動指定資料區塊"),
+    page: str | None = Query(None, max_length=160, description="目前前端路由，只用來判斷頁面語境"),
 ):
     """SSE 問答。事件：meta（範圍與用了哪些資料）→ delta（逐字）→ done / error。"""
     t = _clean_ticker(ticker)
     forced = [s.strip() for s in sections.split(",")] if sections else None
-    prep = _prepare(t, q, session_id, forced)
+    prep = _prepare(t, q, session_id, forced, page)
 
     def gen():
         yield _sse("meta", {
@@ -1661,9 +2096,13 @@ def stream_ask(
             "tickers": prep["tickers"],
             "themes": prep["themes"],
             "intent": prep["intent"],
+            "page_context": prep["page_context"],
+            "context_mode": prep["context_mode"],
+            "context_routing": prep["context_routing"],
             "sections": [_label_of(k) for k in prep["keys"]],
             "used": [_label_of(k) for k in prep["used"]],
             "missing": [_label_of(k) for k in prep["missing"]],
+            "references": prep["references"],
         })
         chunks: list[str] = []
         meta: dict = {}
@@ -1699,7 +2138,7 @@ def ask(body: dict = Body(...)) -> dict:
     question = (body.get("question") or "").strip()
     if len(question) < 2:
         raise HTTPException(status_code=400, detail="question 太短")
-    prep = _prepare(t, question, body.get("session_id"), body.get("sections"))
+    prep = _prepare(t, question, body.get("session_id"), body.get("sections"), body.get("page"))
 
     chunks, meta, error = [], {}, ""
     for kind, payload in _stream_claude(prep["prompt"], prep["resume_id"]):
@@ -1718,8 +2157,11 @@ def ask(body: dict = Body(...)) -> dict:
         "session_id": prep["session_pk"], "message_id": mid,
         "scope": prep["scope_label"], "tickers": prep["tickers"],
         "themes": prep["themes"], "intent": prep["intent"],
+        "page_context": prep["page_context"], "context_mode": prep["context_mode"],
+        "context_routing": prep["context_routing"],
         "question": question, "answer": answer,
         "sections": [_label_of(k) for k in prep["used"]],
         "missing": [_label_of(k) for k in prep["missing"]],
+        "references": prep["references"],
         "duration_ms": meta.get("duration_ms"), "cost_usd": meta.get("cost_usd"),
     }

@@ -43,8 +43,13 @@ def mutation_is_authorized(
     """Allow reads; require loopback or the configured token for API writes."""
     if method.upper() in SAFE_METHODS or not path.startswith("/api/"):
         return True
+    # Loopback stays trusted even with a token configured: local schedulers and
+    # scripts call the API directly. Tunnelled traffic is not loopback because
+    # uvicorn resolves the client from X-Forwarded-For (Cloudflare always sets it).
+    if _is_loopback(client_host):
+        return True
     token = configured_token.strip()
     if not token:
-        return _is_loopback(client_host)
+        return False
     presented = _presented_token(headers)
     return bool(presented) and hmac.compare_digest(presented, token)

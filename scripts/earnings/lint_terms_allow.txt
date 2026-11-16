@@ -337,3 +337,8 @@ Gauntlet
 # 國際標準名，中文無通用譯名。部門名（網路與服務致能、光學安全與性能）仍要翻。
 Spirent
 DOCSIS
+
+# 代工廠併購標的名（SANM FY2026Q4 加）：ZT Systems 是 Sanmina 2025 年買下的雲端伺服器
+# 機櫃整合事業，公司內部稱 Sanmina AI Group，中文無通用譯名，性質同 Spirent。
+# 部門名（整合製造方案／零組件、產品與服務）仍要翻成中文。
+ZT

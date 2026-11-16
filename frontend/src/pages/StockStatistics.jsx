@@ -83,7 +83,7 @@ export default function StockStatistics() {
     const totalItems = data.sections.reduce((sum, s) => sum + s.items.length, 0);
 
     return (
-        <div className="container py-10 space-y-6 animate-fade-in">
+        <div className="container py-6 lg:py-8 space-y-6">
             <StockPageHeader
                 ticker={ticker}
                 meta={<>{totalItems} 個數據 · {data.sections.length} 個區塊 · 資料日 {data.date}</>}

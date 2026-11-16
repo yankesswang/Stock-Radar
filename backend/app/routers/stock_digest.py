@@ -79,6 +79,8 @@ def _load(date: str) -> dict:
             sections.append({"key": key, "label": label, "content": fp.read_text(encoding="utf-8")})
     manifest = _load_manifest(day_dir)
     present = {s["key"] for s in sections}
+    # 2026-11-14 起日報退役：只要求當天實際有產的那幾份（舊日期照舊三份都在）
+    expected = [k for k, _, _ in SECTIONS if k in present or k in ("warroom", "scan")]
     return {
         "date": date,
         "sections": sections,
@@ -87,11 +89,11 @@ def _load(date: str) -> dict:
         # 前端才不會把「沒有 manifest」誤讀成「一切正常」。
         "completeness": {
             "overall": (manifest or {}).get("overall")
-                       or ("success" if len(present) >= len(SECTIONS) else "partial"),
+                       or ("success" if all(k in present for k in expected) else "partial"),
             "present": sorted(present),
-            "expected": [k for k, _, _ in SECTIONS],
+            "expected": expected,
             "missing_labels": (manifest or {}).get("missing") or
-                              [label for k, label, _ in SECTIONS if k not in present],
+                              [label for k, label, _ in SECTIONS if k in expected and k not in present],
             "degraded_labels": (manifest or {}).get("degraded") or [],
             "has_manifest": manifest is not None,
         },

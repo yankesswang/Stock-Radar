@@ -298,11 +298,11 @@ export default function ValuationList() {
     };
 
     return (
-        <div className="container py-10 animate-fade-in">
+        <div className="container py-6 lg:py-8">
             {/* Page header */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-8">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-6 border-b border-[var(--color-rule)] pb-5">
                 <div>
-                    <h2 className="text-3xl font-bold tracking-tight mb-1">Valuations</h2>
+                    <h1 className="text-3xl font-bold tracking-[-0.03em] mb-1">Valuations</h1>
                     <p className="text-[15px] text-[var(--text-muted)]">
                         {pag.total ?? '...'} stocks across {sections.length || '...'} sections
                         {pricesLoading && (
@@ -315,7 +315,7 @@ export default function ValuationList() {
 
                 {/* Data freshness widget */}
                 {schedStatus && (
-                    <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-[var(--glass-border)] bg-[rgba(255,255,255,0.03)] shrink-0">
+                    <div className="flex items-center gap-3 px-4 py-2.5 rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] shrink-0">
                         <div className="flex items-center gap-2">
                             <Clock size={13} className="text-[var(--text-muted)]" />
                             <div className="text-xs">
@@ -340,7 +340,7 @@ export default function ValuationList() {
                             onClick={triggerRefresh}
                             disabled={schedRunning}
                             title="Refresh all data now"
-                            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[rgba(139,92,246,0.12)] text-[var(--accent-purple)] hover:bg-[rgba(139,92,246,0.2)] disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[rgba(139,92,246,0.12)] text-[var(--accent-purple)] hover:bg-[rgba(139,92,246,0.2)] disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
                         >
                             <RefreshCw size={11} className={schedRunning ? 'animate-spin' : ''} />
                             {schedRunning ? 'Running…' : 'Refresh Now'}
@@ -403,7 +403,7 @@ export default function ValuationList() {
 
             {/* Expanded screener panel */}
             {filtersOpen && (
-                <div className="screener-panel animate-fade-in">
+                <div className="screener-panel">
                     {/* Row 1: Status + Industry */}
                     <div className="screener-row">
                         <div className="screener-field" style={{ flex: '0 0 280px' }}>
@@ -460,7 +460,7 @@ export default function ValuationList() {
 
             {/* Active filter tags */}
             {filterCount > 0 && !filtersOpen && (
-                <div className="flex flex-wrap gap-2 mb-4 animate-fade-in">
+                <div className="flex flex-wrap gap-2 mb-4">
                     {search && <FilterTag label={`Search: "${search}"`} onRemove={() => setSearch('')} />}
                     {industries.length > 0 && <FilterTag label={`${industries.length} ${industries.length === 1 ? 'Industry' : 'Industries'}`} onRemove={() => setIndustries([])} />}
                     {status && <FilterTag label={status === 'undervalued' ? 'Undervalued' : 'Overvalued'} onRemove={() => setStatus(null)} />}
@@ -473,7 +473,7 @@ export default function ValuationList() {
 
             {/* Selected category banner (shown when exactly one industry is selected) */}
             {selectedCategory && (
-                <div className="flex items-center gap-3 mb-4 px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[rgba(139,92,246,0.04)] animate-fade-in">
+                <div className="flex items-center gap-3 mb-4 px-4 py-3 rounded-xl border border-[var(--glass-border)] bg-[rgba(139,92,246,0.04)]">
                     <Tag size={15} className="text-[var(--accent-purple)] shrink-0" />
                     {editingName ? (
                         <>
@@ -858,7 +858,7 @@ function AddTickerModal({ industryList, defaultGroup, onClose, onAdded }) {
 
     return (
         <div
-            className="fixed inset-0 z-50 flex items-start justify-center pt-24 px-4 bg-black/60 backdrop-blur-sm animate-fade-in"
+            className="fixed inset-0 z-50 flex items-start justify-center pt-24 px-4 bg-black/60 backdrop-blur-sm"
             onMouseDown={(e) => { if (e.target === e.currentTarget && !isRunning) onClose(); }}
         >
             <div className="w-full max-w-md bg-[var(--bg-secondary)] border border-[var(--glass-border)] rounded-2xl p-6 shadow-2xl">
@@ -933,7 +933,7 @@ function AddTickerModal({ industryList, defaultGroup, onClose, onAdded }) {
                         <button
                             type="submit"
                             disabled={submitting || isRunning}
-                            className="w-full py-3 px-4 bg-gradient-to-r from-[var(--accent-purple)] to-[var(--accent-cyan)] text-white text-sm font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                            className="w-full py-3 px-4 bg-[var(--color-accent)] text-white text-sm font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                         >
                             {submitting || isRunning
                                 ? <><Loader2 className="w-4 h-4 animate-spin" /> Scraping…</>

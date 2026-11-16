@@ -256,7 +256,7 @@ function DeltaText({ delta }) {
 
 function Skeleton({ ticker }) {
     return (
-        <div className="container py-10 space-y-6" aria-busy="true" aria-label="載入中">
+        <div className="container py-6 lg:py-8 space-y-6" aria-busy="true" aria-label="載入中">
             <StockPageHeader ticker={ticker} />
             <div className="h-[360px] rounded-2xl bg-[var(--bg-tertiary)] animate-pulse opacity-70" />
             {[0, 1, 2].map((i) => (
@@ -495,7 +495,7 @@ export default function StockMetrics() {
         // 連 SEC 那幾塊也沒東西時（它們自己 return null），整頁只剩後端那句
         // 英文錯誤訊息孤零零躺著，所以補一張講清楚狀況、給得出去路的空狀態卡。
         return (
-            <div className="container py-10 space-y-6 animate-fade-in">
+            <div className="container py-6 lg:py-8 space-y-6">
                 <StockPageHeader ticker={ticker} />
                 <SecSegmentRevenue ticker={ticker} />
                 <section className="rounded-xl border border-[var(--glass-border)] bg-[var(--bg-secondary)] p-6 max-w-2xl">
@@ -527,7 +527,7 @@ export default function StockMetrics() {
     const totalRows = cats.reduce((n, c) => n + c.rows.length, 0);
 
     return (
-        <div className="container py-10 space-y-6 animate-fade-in">
+        <div className="container py-6 lg:py-8 space-y-6">
             <StockPageHeader
                 ticker={ticker}
                 meta={

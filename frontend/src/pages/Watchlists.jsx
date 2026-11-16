@@ -91,7 +91,7 @@ function ScrapeInline({ ticker, scrapeGroups, onDone }) {
     return (
       <button
         onClick={() => setOpen(true)}
-        className="flex items-center gap-1 px-2 py-0.5 rounded border border-dashed border-[var(--border-color)] text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-purple)] hover:text-[var(--accent-purple)] transition-all"
+        className="flex items-center gap-1 px-2 py-0.5 rounded border border-dashed border-[var(--border-color)] text-[10px] text-[var(--text-muted)] hover:border-[var(--accent-purple)] hover:text-[var(--accent-purple)] transition-opacity"
         title="Scrape valuation data for this ticker"
       >
         <Zap size={10} /> Scrape
@@ -227,10 +227,10 @@ export default function Watchlists() {
   };
 
   return (
-    <div className="container py-10 animate-fade-in">
+    <div className="container py-6 lg:py-8">
       {/* Header */}
       <div className="flex items-center gap-3 mb-8">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--accent-cyan)] to-[var(--accent-purple)] flex items-center justify-center shadow-lg">
+        <div className="w-9 h-9 rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] flex items-center justify-center shadow-lg">
           <BookMarked size={17} className="text-white" />
         </div>
         <div>
@@ -250,7 +250,7 @@ export default function Watchlists() {
             groups.map(g => (
               <div
                 key={g.name}
-                className={`group/item flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-all ${
+                className={`group/item flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-opacity ${
                   selected === g.name
                     ? 'bg-[rgba(139,92,246,0.15)] text-[var(--accent-purple)]'
                     : 'text-[var(--text-secondary)] hover:bg-[rgba(255,255,255,0.04)] hover:text-[var(--text-primary)]'
@@ -262,7 +262,7 @@ export default function Watchlists() {
                   <span className="text-[10px] opacity-60">{g.count}</span>
                   <button
                     onClick={e => { e.stopPropagation(); deleteGroup(g.name); }}
-                    className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--accent-danger)] opacity-0 group-hover/item:opacity-100 transition-all"
+                    className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--accent-danger)] opacity-0 group-hover/item:opacity-100 transition-opacity"
                     title="Delete group"
                   >
                     <Trash2 size={11} />
@@ -295,7 +295,7 @@ export default function Watchlists() {
           ) : (
             <button
               onClick={() => setAddingGroup(true)}
-              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--text-muted)] hover:text-[var(--accent-purple)] hover:bg-[rgba(139,92,246,0.06)] transition-all mt-1"
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--text-muted)] hover:text-[var(--accent-purple)] hover:bg-[rgba(139,92,246,0.06)] transition-opacity mt-1"
             >
               <Plus size={13} /> New group
             </button>
@@ -336,7 +336,7 @@ export default function Watchlists() {
                   </button>
                   <button
                     onClick={() => loadGroupData(selected)}
-                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-all"
+                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-opacity"
                     title="Refresh"
                   >
                     <RefreshCw size={13} className={loadingData ? 'animate-spin' : ''} />
@@ -407,7 +407,7 @@ export default function Watchlists() {
                               )}
                               <button
                                 onClick={() => removeTicker(t.ticker)}
-                                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.1)] transition-all"
+                                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.1)] transition-opacity"
                                 title="Remove from group"
                               >
                                 <Trash2 size={12} />

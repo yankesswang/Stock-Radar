@@ -155,6 +155,85 @@ curl -s -X POST localhost:6000/api/stock-chat/ask -H 'Content-Type: application/
   -d '{"question":"NVDA 跟 AMD 誰的估值比較合理？"}'        # 不帶 ticker = 大盤範圍
 ```
 
+## 盤中戰情（即時新聞 → 經理人 agent 盤中決策）
+
+`src/intraday/`（news / market / triage / agent / loop / store）＋ `backend/app/routers/intraday.py`。
+前端 `/live`（分析 → 盤中戰情）。agent 人設在 `agent/intraday/manager.md`／`red_team.md`（摘自 `agent/CLAUDE.md` 的「⚡ 盤中事件 SOP」，**改 SOP 兩邊要同步**）。
+
+流程（backend lifespan 的 `intraday_loop`，美東盤中每 10 分、盤前 04:00–09:30／盤後 16:00–20:00 每 30 分）：
+報價快照（相對 SPY／板塊 ETF 的超額漲跌、σ、晨報觸發價／停損穿越）→ Yahoo 個股 RSS ＋ SEC 8-K 即時 feed
+→ 規則分級 → 事件 → 預算內叫 `claude -p`（精簡模式、sonnet、走 claude_guard）→ 決策存
+`data/intraday/intraday.db` → **Telegram 即時推播，不受靜音時段限制**（使用者 2026-11-12 選的）。
+隔天 war_room 簡報有「🌙 昨夜盤中決策」＋收盤結果。
+
+- **新聞嚴重度要過「主詞」檢查**：high 關鍵字前 80 字內要出現這檔的代號／公司名。否則「Nvidia Turmoil
+  Lifts AMD」會讓 AMD 也重大。財報 preview／ahead of 不算財報；listicle 的「to buy」不算併購。
+- **漲跌事件只在 REGULAR 盤**：盤前盤後 chart 端點的 change_percent 是前一個正規盤的，會把昨天的 +12%
+  當成現在。晨報觸發價只算「收盤時還在另一邊、現在才穿越」的。
+- 新聞事件只看 4 小時內發布的（首次啟動會一次收進一兩天存貨）；密集度用發布時間算。
+- 權重用 `get_csv_portfolio`（跟 war_room 同源，Mom 不含台股帳戶）—— 自己從 CSV 算會跟晨報的 25% 判斷打架。
+- **第二層思考**（2026-11-12，使用者：「看到什麼就做什麼不會賺錢」；晨報三類決策 30 日勝率都 47–48%、alpha 為負）：
+  - 證據包 `src/intraday/second_level.py`（零 claude 成本）：event study（這檔 5 年來單日相對 SPY 同向同量級之後
+    1/5/20 日超額報酬與延續機率）、事件前走勢與 52 週位置、分析師／放空／forward PE、決策帳本戰績。
+    合理價偏離現價 3 倍以上不給（NVDA 拆股前 EPS 算出 $3006）。
+  - 經理人必填 第一層反應 → 市場已定價 → 差異觀點 → 基準率 → 情境機率與價格 → edge（SOP 在 agent/CLAUDE.md）。
+  - 兩階段：草稿交給沒工具的「🛡️ 反方審查」（風控長）維持／修改／推翻。
+  - 程式守門 `apply_guards`：用情境重算期望值（不信模型自己算的）；edge=none 不准交易、動作與期望值方向
+    矛盾就改成不動；停損與權重上限（`rule_based`）放行。
+  - 推播 `push_worthy`：有 edge 的交易、硬規則、或「第一層會交易但第二層說別動」的反向提醒（當日漲跌 ≥3% 才推）；
+    跟晨報同一個動作的重述不推。其餘只上 `/live`。
+  - **推播格式要短**（2026-11-12 使用者嫌「太多太雜」）：標題＋狀況／理由／操作／改變主意四行＋一行數字，約 200 字。
+    內容來自 agent JSON 的 `push` 摘要（每欄字數有限，反方審查要改成最終版）；沒有才從長欄位取第一句、切在逗號。
+    共識、情境、反方全文、盤勢都只在 `/live`。
+- **不重複推播**（2026-11-12 修，NVDA 同一個故事被推兩次）：同一檔 12 小時內已出現過的重大類別再來＝`followup`
+  事件，只進資料包、不叫經理人；推播再過 `should_push`，同一檔 12 小時內推過的，只有動作改變、緊急度升高、
+  或價格離上次推播 ≥3% 才再推（標題改成「⚡ 盤中更新｜…｜為什麼再推」），其餘只更新 `/live`。
+- 跨行程鎖：`runs.status='running'`（15 分鐘內）就不再叫經理人；backend 跟手動 CLI 是不同行程。
+- **只在大幅波動時叫經理人**（2026-11-14，使用者：不需要這麼劇烈的觀察）：重大新聞要配上股價反應
+  （持股 ≥1.5σ 或 ≥3%；觀察名單 ≥2σ 且 ≥4%）才是 high；沒反應的存成 `urgency=low`，不叫人。
+  之後同檔股價才動起來會出 `news_react` 事件，稍早的新聞當背景一起送（`triage.wake_set`）。新聞密集（cluster）同理。
+- **省 token 的精簡模式**（2026-11-14，一次 ~$0.65、11/12–13 把 5 小時額度打爆 47 次）：`claude -p` 跑在
+  `~/.arthur-intraday-cwd`（repo 外空目錄，不會往上載入 66KB 的兩份 CLAUDE.md）、`--setting-sources ""`、
+  `--strict-mcp-config`、`--disable-slash-commands`、SOP 用 `--system-prompt` 帶入。固定開銷 63.8k → 8.1k token
+  （反方審查 ~0.75k）。`--bare` 不能用（強制 API key、不讀 OAuth）。反方審查只在草稿有交易動作時跑。
+- 預算：`data/intraday/config.json`（每日上限 8 次、非緊急間隔 20 分、一次最多 4 檔、max_turns 6），前端可開關經理人與推播。
+  額度用罄／失敗會改推「規則版」警報，不讓事件無聲消失。
+
+```bash
+curl -s localhost:6000/api/intraday/status | jq
+curl -s -X POST 'localhost:6000/api/intraday/run?agent=false'      # 只跑規則，看會產生什麼事件
+curl -s -X POST localhost:6000/api/intraday/ask -H 'Content-Type: application/json' -d '{"ticker":"NVDA"}'
+```
+
+## 選擇權大單追蹤（options flow）
+
+`src/options_flow.py`（邏輯）＋ `backend/app/routers/options_flow.py`（API／排程）＋
+`scripts/options_flow_scan.py`（CLI）。前端：`/options-flow` 全 universe 排行（分析 → 選擇權大單），
+個股「選擇權 IV」分頁頂端的大單卡（`components/OptionsFlowCard.jsx`）。
+
+- **資料源是 CBOE delayed quotes**（`cdn-api.cboe.com/api/global/delayed_quotes/options/{T}.json`），
+  一次請求整條鏈，不走 Yahoo crumb。**直接打 `cdn-api`**：`cdn.cboe.com` 會 307 轉址，每檔變兩次請求、
+  更快撞限流。限流是 Cloudflare 浮動式（連發 ~40 次 429、鎖 ~60 秒、解開後又能連發數百次），
+  降速沒用 —— 撞到就整個閘停 60 秒（`fetch_chain`）。全 universe ~175 檔約 4–5 分鐘。
+- **它只有每口合約的當日累計，不是逐筆 tape**。權利金＝量 ×(H+L+last)/3×100；買賣方向是收盤
+  最後一筆在 bid–ask 的位置，一律標「推估」。最可信的是**隔日 OI 確認**（`confirm_previous`）：
+  前一交易日的大單今天 OI 增加 ≥ 當日量 50% ＝ 新倉。
+- 排除：到期 <7 天（當沖 gamma）、深價內（|Δ|≥0.9 或價內 >25%，多是 box spread／融資，
+  MU 曾一天灌 $1B 假權利金）。排序用訊號分數（新倉、主動成交加權；換倉、中間價減權），不是純權利金。
+- universe ＝ 持倉 CSV ∪ watchlists.json ∪ Mimi 表 ∪ `CORE_TICKERS`。快照 `data/options_flow/{交易日}.json`，
+  **同交易日不覆寫**（隔天盤前 OI 就變了，晚跑的 vol/OI 會錯）；排程先用 SPY 探交易日，已存在就整輪略過。
+- 排程：backend scheduler_loop 每分鐘叫 `options_flow.scheduled_tick()`，台北 05:15 後跑一次。
+  war_room（05:30）只讀快照、加「🐋 選擇權大單（持倉）」區塊；StockChat 問到選擇權／大單／put／call 會帶
+  `options_flow`（個股即時）或 `market_options_flow`（全掃描排行）。
+- 改 `src/options_flow.py` 時 uvicorn `--reload` 會殺掉跑到一半的背景掃描，改完再觸發一次。
+
+```bash
+uv run python scripts/options_flow_scan.py --ticker NVDA     # 只看、不寫
+uv run python scripts/options_flow_scan.py --status          # 最新快照排行
+curl -X POST 'localhost:6000/api/options-flow/scan?force=true'
+curl -s localhost:6000/api/options-flow/ticker/NVDA | jq .insight
+```
+
 ## 掃描 universe（兩層）
 
 Stage-1 預篩掃的不再只是手寫名單。`opportunity_scanner.build_universe()` 回

@@ -614,12 +614,12 @@ export default function GSheetPortfolio() {
   const perfRows = perfHistory?.rows || [];
 
   return (
-    <div className="container py-10 space-y-6 animate-fade-in">
+    <div className="container py-6 lg:py-8 space-y-6">
 
       {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--accent-cyan)] to-[var(--accent-purple)] flex items-center justify-center shadow-lg">
+          <div className="w-9 h-9 rounded-xl bg-[var(--color-graphite)] border border-[var(--color-rule)] flex items-center justify-center shadow-lg">
             <Layers size={17} className="text-white" />
           </div>
           <div>
@@ -635,7 +635,7 @@ export default function GSheetPortfolio() {
               <button
                 key={name}
                 onClick={() => { setSelected(name); setAcct('All'); setEditCell(null); setAdding(false); setDepositsOpen(false); setDepositError(''); setNewDeposit({ date: '', amount: '' }); setSelectedSector(null); }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity ${
                   selected === name
                     ? 'bg-[rgba(139,92,246,0.2)] text-[var(--accent-purple)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -651,7 +651,7 @@ export default function GSheetPortfolio() {
             onClick={syncFromSheet}
             disabled={syncing || !!editCell}
             title="Re-fetch from Google Sheets"
-            className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-[var(--text-muted)] hover:text-[var(--accent-cyan)] hover:bg-[rgba(6,182,212,0.07)] transition-all disabled:opacity-50"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-[var(--text-muted)] hover:text-[var(--accent-cyan)] hover:bg-[rgba(6,182,212,0.07)] transition-opacity disabled:opacity-50"
           >
             {syncing
               ? <RefreshCw size={14} className="animate-spin" />
@@ -662,7 +662,7 @@ export default function GSheetPortfolio() {
           {/* Refresh prices */}
           <button
             onClick={loadData}
-            className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-all"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-opacity"
           >
             <RefreshCw size={14} /> Refresh
           </button>
@@ -671,7 +671,7 @@ export default function GSheetPortfolio() {
           <button
             onClick={() => setAutoRefresh(v => !v)}
             title={autoRefresh ? '即時自動刷新已開啟（每 60 秒）' : '即時自動刷新已關閉'}
-            className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-all ${
+            className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-opacity ${
               autoRefresh
                 ? 'text-[var(--accent-green)] bg-[rgba(16,185,129,0.08)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)]'
@@ -688,7 +688,7 @@ export default function GSheetPortfolio() {
 
           <button
             onClick={() => setShowPerfPanel(v => !v)}
-            className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-all ${
+            className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-opacity ${
               showPerfPanel
                 ? 'text-[var(--accent-purple)] bg-[rgba(139,92,246,0.12)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)]'
@@ -720,7 +720,7 @@ export default function GSheetPortfolio() {
                   <button
                     key={it.value}
                     onClick={() => setPerfInterval(it.value)}
-                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-opacity ${
                       perfInterval === it.value
                         ? 'bg-[rgba(139,92,246,0.2)] text-[var(--accent-purple)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -740,7 +740,7 @@ export default function GSheetPortfolio() {
                     .catch(e => setPerfError(e?.response?.data?.detail || 'Failed to load performance history'))
                     .finally(() => setPerfLoading(false));
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-all"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-opacity"
               >
                 <RefreshCw size={12} className={perfLoading ? 'animate-spin' : ''} />
                 Refresh
@@ -862,7 +862,7 @@ export default function GSheetPortfolio() {
                 .catch(e => setRiskError(e?.response?.data?.detail || 'Failed to load beta exposure'))
                 .finally(() => setRiskLoading(false));
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-all"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-opacity"
           >
             <RefreshCw size={12} className={riskLoading ? 'animate-spin' : ''} />
             Refresh
@@ -1001,7 +1001,7 @@ export default function GSheetPortfolio() {
                 <button
                   key={p.value}
                   onClick={() => setReportPeriod(p.value)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-opacity ${
                     reportPeriod === p.value
                       ? 'bg-[rgba(6,182,212,0.18)] text-[var(--accent-cyan)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -1021,7 +1021,7 @@ export default function GSheetPortfolio() {
                   .catch(e => setReportError(e?.response?.data?.detail || 'Failed to load report'))
                   .finally(() => setReportLoading(false));
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-all"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.05)] transition-opacity"
             >
               <RefreshCw size={12} className={reportLoading ? 'animate-spin' : ''} />
               Refresh
@@ -1148,7 +1148,7 @@ export default function GSheetPortfolio() {
                     </div>
                     <button
                       onClick={() => deleteDeposit(d.date, d.amount)}
-                      className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.1)] transition-all opacity-0 group-hover:opacity-100"
+                      className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.1)] transition-opacity opacity-0 group-hover:opacity-100"
                     >
                       <Trash2 size={12} />
                     </button>
@@ -1186,7 +1186,7 @@ export default function GSheetPortfolio() {
               <button
                 onClick={saveDeposit}
                 disabled={depositSaving}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-purple)] text-white text-xs font-semibold hover:opacity-90 transition-all disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-purple)] text-white text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50"
               >
                 <Plus size={12} /> {depositSaving ? 'Saving…' : 'Add'}
               </button>
@@ -1207,7 +1207,7 @@ export default function GSheetPortfolio() {
               <div
                 key={name}
                 onClick={() => setAcct(isActive ? 'All' : name)}
-                className={`card p-4 space-y-2 cursor-pointer transition-all hover:border-[var(--accent-cyan)] hover:bg-[rgba(6,182,212,0.05)] ${isActive ? 'border-[var(--accent-cyan)] bg-[rgba(6,182,212,0.07)]' : ''}`}
+                className={`card p-4 space-y-2 cursor-pointer transition-opacity hover:border-[var(--accent-cyan)] hover:bg-[rgba(6,182,212,0.05)] ${isActive ? 'border-[var(--accent-cyan)] bg-[rgba(6,182,212,0.07)]' : ''}`}
               >
                 <div className="flex items-center justify-between">
                   <span className={`text-xs font-semibold ${isActive ? 'text-[var(--accent-cyan)]' : 'text-[var(--text-secondary)]'}`}>{name}</span>
@@ -1221,7 +1221,7 @@ export default function GSheetPortfolio() {
                   </span>
                 </div>
                 <div className="h-1 rounded-full bg-[rgba(255,255,255,0.06)] overflow-hidden">
-                  <div className="h-full rounded-full bg-gradient-to-r from-[var(--accent-cyan)] to-[var(--accent-purple)]" style={{ width: `${Math.min(pct, 100)}%` }} />
+                  <div className="h-full rounded-full bg-[var(--color-accent)]" style={{ width: `${Math.min(pct, 100)}%` }} />
                 </div>
               </div>
             );
@@ -1351,7 +1351,7 @@ export default function GSheetPortfolio() {
           <button
             key={a}
             onClick={() => setAcct(a)}
-            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
+            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition-opacity ${
               acct === a
                 ? 'bg-[rgba(139,92,246,0.15)] text-[var(--accent-purple)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.04)]'
@@ -1636,7 +1636,7 @@ export default function GSheetPortfolio() {
                   <td className="px-4 py-3">
                     {!merged && <button
                       onClick={() => deleteHolding(h.ticker, h.account)}
-                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.1)] transition-all"
+                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-danger)] hover:bg-[rgba(248,113,113,0.1)] transition-opacity"
                       title="Remove from portfolio"
                     >
                       <Trash2 size={12} />
@@ -1701,14 +1701,14 @@ export default function GSheetPortfolio() {
                     <button
                       onClick={saveAdd}
                       disabled={addSaving}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-purple)] text-white text-xs font-semibold hover:opacity-90 transition-all disabled:opacity-50"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-purple)] text-white text-xs font-semibold hover:opacity-90 transition-opacity disabled:opacity-50"
                     >
                       <Check size={12} />
                       {addSaving ? 'Saving…' : 'Save'}
                     </button>
                     <button
                       onClick={() => { setAdding(false); setAddVals(EMPTY_ADD); setAddError(''); }}
-                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.06)] transition-all"
+                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[rgba(255,255,255,0.06)] transition-opacity"
                       title="Cancel"
                     >
                       <X size={13} />
