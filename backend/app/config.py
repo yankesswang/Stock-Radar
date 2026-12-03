@@ -1,4 +1,6 @@
+from datetime import date
 from pathlib import Path
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -16,7 +18,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = f"sqlite:///{_BACKEND_DIR / 'stock_valuation.db'}"
     DATA_DIR: Path = _PROJECT_ROOT / "data"
     PROJECT_ROOT: Path = _PROJECT_ROOT
-    CURRENT_FISCAL_YEAR: int = 2025
+    CURRENT_FISCAL_YEAR: int = Field(default_factory=lambda: date.today().year)
     CORS_ORIGINS: list[str] = ["http://localhost:5000", "http://localhost:5173", "http://localhost:3000"]
 
     # Only one API process may own scheduled/notification jobs. Other workers
@@ -25,7 +27,7 @@ class Settings(BaseSettings):
     BACKGROUND_JOB_LOCK_FILE: Path = Path("/tmp/stock-radar-background-jobs.lock")
 
     # Mutation endpoints remain loopback-only when no token is configured.
-    # Set this when the API is intentionally exposed through a remote gateway.
+    # Set this when the API is intentionally exposed through a remote gateway or tunnel.
     ADMIN_API_TOKEN: str = ""
 
     # Google Sheet IDs for portfolio sync (set in backend/.env)
@@ -39,15 +41,17 @@ class Settings(BaseSettings):
     GSHEET_SERVICE_ACCOUNT_FILE: str = ""       # path to service-account json
     GSHEET_SERVICE_ACCOUNT_JSON: str = ""       # raw service-account json string
 
-    # Telegram notification settings. Falls back to AI Digest's ~/.hn-daily-digest/.env.
+    # Telegram notification settings (optional external env file fallback)
     TELEGRAM_TOKEN: str = ""
     TELEGRAM_CHAT_ID: str = ""
     TELEGRAM_ADMIN_ID: str = ""
-    TELEGRAM_ENV_FILE: str = "~/.hn-daily-digest/.env"
+    TELEGRAM_ENV_FILE: str = ""
 
-    # Claude API — daily post-market analysis
+    # Claude API & optional local research note integrations
     ANTHROPIC_API_KEY: str = ""
-    MIMI_DOC_PATH: str = "/Users/yankesswang/Documents/arthurwang_DB/投資/mimi操作建議總表.md"
+    MIMI_DOC_PATH: str = ""
+    OBSIDIAN_VAULT_DIR: str = ""
+    EARNINGS_NOTES_DIR: str = ""
 
 
 settings = Settings()

@@ -29,11 +29,17 @@ import sqlite3
 from datetime import datetime
 
 import sys
-# 全系統共用的 claude 精簡旗標（Arthur_App/scripts/lib/claude_guard.py）
-_GUARD_LIB = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "lib"
-if str(_GUARD_LIB) not in sys.path:
+# 共用的 claude 精簡旗標：優先外層共用版，獨立環境回退至專案內建 src.claude_guard
+_PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[2]
+_GUARD_LIB = _PROJECT_ROOT.parent / "scripts" / "lib"
+if _GUARD_LIB.exists() and str(_GUARD_LIB) not in sys.path:
     sys.path.insert(0, str(_GUARD_LIB))
-import claude_guard as _guard  # noqa: E402
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+try:
+    import claude_guard as _guard  # noqa: E402
+except ModuleNotFoundError:
+    from src import claude_guard as _guard  # noqa: E402
 
 
 DB = pathlib.Path(__file__).parents[2] / "data" / "earnings_registry.db"

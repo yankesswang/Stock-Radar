@@ -16,11 +16,16 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 
-# 全系統共用的 claude 額度守門員（Arthur_App/scripts/lib/claude_guard.py）
+# 共用的 claude 額度守門員：優先載入外層共用版本，獨立環境則回退至專案內建 src.claude_guard
 _GUARD_LIB = Path(__file__).resolve().parents[4] / "scripts" / "lib"
-if str(_GUARD_LIB) not in sys.path:
+if _GUARD_LIB.exists() and str(_GUARD_LIB) not in sys.path:
     sys.path.insert(0, str(_GUARD_LIB))
-import claude_guard as _guard  # noqa: E402
+if str(settings.PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(settings.PROJECT_ROOT))
+try:
+    import claude_guard as _guard  # noqa: E402
+except ModuleNotFoundError:
+    from src import claude_guard as _guard  # noqa: E402
 from ..database import SessionLocal, get_db
 from ..models import Stock
 from ..services.notification_config import line_access_token, telegram_config
@@ -1312,7 +1317,10 @@ def _extract_mimi_sections(tickers: list[str]) -> str:
     Parse mimi操作建議總表.md and return only the sections whose
     level-4 header starts with a ticker that is in the portfolio.
     """
-    doc_path = Path(settings.MIMI_DOC_PATH).expanduser()
+    raw_path = settings.MIMI_DOC_PATH.strip()
+    if not raw_path:
+        return ""
+    doc_path = Path(raw_path).expanduser()
     if not doc_path.exists():
         return ""
     text = doc_path.read_text(encoding="utf-8")

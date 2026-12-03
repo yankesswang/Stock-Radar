@@ -27,6 +27,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
+from ..config import settings
+
 router = APIRouter()
 
 # 個股情報表（scripts/earnings/registry.py 寫入），存每季找到的所有官方連結，
@@ -300,21 +302,25 @@ def list_conclusions(held_only: bool = False, limit: int = 200):
 
 
 MIRROR = Path(os.environ.get(
-    "EARNINGS_NOTES_DIR", "~/.arthur-digest/earnings_notes/vault-mirror"
+    "EARNINGS_NOTES_DIR",
+    settings.EARNINGS_NOTES_DIR or "~/.stock-radar/earnings_notes/vault-mirror",
 )).expanduser()
-VAULT = Path("~/Documents/arthurwang_DB/投資/財報筆記").expanduser()
+_VAULT_ENV = os.environ.get("EARNINGS_NOTES_VAULT", "").strip()
+VAULT = Path(_VAULT_ENV).expanduser() if _VAULT_ENV else None
 
 IMG_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
 
-def _root() -> Path:
-    return MIRROR if MIRROR.exists() else VAULT
+def _root() -> Path | None:
+    if MIRROR.exists():
+        return MIRROR
+    return VAULT
 
 
 def _quarter_dirs(ticker: str) -> list[Path]:
     """{產業}/{TICKER}/{季度}/ — 產業層不固定，用 glob 跨過去。"""
     root = _root()
-    if not root.exists():
+    if root is None or not root.exists():
         return []
     return sorted(
         (d for d in root.glob(f"*/{ticker.upper()}/*") if d.is_dir()),

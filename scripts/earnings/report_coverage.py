@@ -26,7 +26,7 @@ def check(text):
     # pasted checklist or source attachment cannot stand in for main analysis.
     if text.startswith('---\n'):
         text = text.split('---', 2)[-1]
-    text = re.split(r'^## (?:相關筆記|資料來源|來源|參考|附件)', text, 1, flags=re.M)[0]
+    text = re.split(r'^## (?:相關筆記|資料來源|來源|參考|附件)', text, maxsplit=1, flags=re.M)[0]
     text = re.sub(r'^```[^\n]*\n.*?^```[^\n]*$', '', text, flags=re.M | re.S)
     text = re.sub(r'^>.*$', '', text, flags=re.M)
     headings = list(re.finditer(r'^(#{1,6})\s+(.+)$', text, re.M))

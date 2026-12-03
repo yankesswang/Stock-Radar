@@ -53,9 +53,14 @@ from ..database import SessionLocal, get_db
 from ..models import ChatMessage, ChatSession, Industry, Stock
 
 _LIB_DIR = settings.PROJECT_ROOT.parent / "scripts" / "lib"
-if str(_LIB_DIR) not in sys.path:
+if _LIB_DIR.exists() and str(_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(_LIB_DIR))
-import claude_guard as _guard  # noqa: E402
+if str(settings.PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(settings.PROJECT_ROOT))
+try:
+    import claude_guard as _guard  # noqa: E402
+except ModuleNotFoundError:
+    from src import claude_guard as _guard  # noqa: E402
 
 router = APIRouter()
 

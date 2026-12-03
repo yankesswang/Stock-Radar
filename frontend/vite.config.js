@@ -13,7 +13,7 @@ export default defineConfig({
   // an HTML module script and StockRadar renders blank, with nothing in any log.
   // Setting base makes every asset and the HMR websocket path-routable instead.
   // Direct :4000 access redirects to /stocks/ and keeps working.
-  base: '/stocks/',
+  base: process.env.VITE_BASE_PATH || '/stocks/',
   plugins: [react()],
   build: {
     rollupOptions: {

@@ -31,12 +31,17 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 
-# 全系統共用的 claude 額度守門員（Arthur_App/scripts/lib/claude_guard.py）。
+# 共用的 claude 額度守門員：優先載入外層共用版本，獨立環境則回退至專案內建 src.claude_guard
 # 每次呼叫順手記下 resetsAt，撞到上限就 raise QuotaExceeded，由呼叫端登記延後補跑。
 _LIB_DIR = Path(settings.PROJECT_ROOT).parent / "scripts" / "lib"
-if str(_LIB_DIR) not in sys.path:
+if _LIB_DIR.exists() and str(_LIB_DIR) not in sys.path:
     sys.path.insert(0, str(_LIB_DIR))
-import claude_guard as _guard  # noqa: E402
+if str(settings.PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(settings.PROJECT_ROOT))
+try:
+    import claude_guard as _guard  # noqa: E402
+except ModuleNotFoundError:
+    from src import claude_guard as _guard  # noqa: E402
 from ..database import get_db
 from ..models import Stock, Valuation
 from .news import _fetch_news

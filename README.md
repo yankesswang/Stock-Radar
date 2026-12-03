@@ -1,14 +1,16 @@
 # Stock Radar
 
 [![Quality](https://github.com/yankesswang/Stock-Radar/actions/workflows/quality.yml/badge.svg)](https://github.com/yankesswang/Stock-Radar/actions/workflows/quality.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Local-first investment research workspace for valuation, technical signals,
-portfolio risk, earnings intelligence, and post-market decision support.
+Local-first equity research & portfolio workbench for scenario DCF valuation,
+SEC XBRL financials, technical signal scanning, unusual options flow, earnings
+intelligence, and an AI-assisted live desk.
 
 Stock Radar combines a FastAPI analytics backend with a React operations
 console. It is designed for an individual research workflow: market data stays
 local, scheduled analysis runs on the same machine, and external integrations
-are optional.
+(Google Sheets, Telegram, Claude, Obsidian) are completely optional.
 
 > Stock Radar is a research tool, not financial advice or an order-execution
 > system. Validate market data and decisions independently before trading.
@@ -69,18 +71,26 @@ and thesis history.
 
 - **War Room** — portfolio directives, market regime, risk flags, opportunity
   tracking, daily reports, and decision history in one operational view.
-- **Valuation** — PE history, analyst forecasts, DCF scenarios, peer comparison,
-  and 60+ financial metrics.
+- **Live Desk (Intraday AI Agent)** — event-driven intraday monitoring with
+  price/news triage, AI manager decisions, red-team counter-review, and
+  post-decision scorekeeping against SPY.
+- **Options Flow** — unusual options activity scanner powered by CBOE delayed
+  chains, whale contract ranking, and next-day OCC open-interest confirmation
+  (opened vs. closed).
+- **Valuation** — PE history, analyst forecasts, scenario-based DCF, peer
+  comparison, SEC XBRL financial statements, and 60+ financial metrics.
 - **Technical research** — candlesticks, support/resistance, trend lines,
   relative strength, volatility, volume profile, and multi-indicator signals.
+- **Contextual Stock Chat** — streaming Q&A grounded in local market, filings,
+  valuation, and portfolio data across single tickers, peers, sectors, or macro.
 - **Portfolio intelligence** — manual portfolios and optional Google Sheets
   synchronization with live P&L, allocation, and risk context.
 - **Earnings workflow** — calendar, filings, segment data, non-GAAP metrics,
-  conclusions, theses, and source-aware notes.
+  structured notes, conclusions, and thesis tracking.
 - **Automated briefings** — scheduled post-market review, opportunity scanning,
   news curation, integrity manifests, and Telegram notifications.
-- **Local-first safety** — SQLite storage, protected mutation endpoints,
-  single-leader background jobs, request IDs, and durable asynchronous jobs.
+- **Local-first safety** — SQLite WAL storage, Alembic migrations, protected
+  mutation endpoints, single-leader background jobs, and durable async jobs.
 
 ## Architecture
 
@@ -142,8 +152,10 @@ services you need:
 | `GSHEET_WRITEBACK_ENABLED` | Enable bidirectional Sheets synchronization | No |
 | `TELEGRAM_TOKEN` / `TELEGRAM_CHAT_ID` | Notification delivery | No |
 | `ANTHROPIC_API_KEY` | AI-assisted reports and analysis | No |
-| `MIMI_DOC_PATH` | Local strategy-note source | No |
-| `ADMIN_API_TOKEN` | Protect state-changing API requests | Recommended |
+| `OBSIDIAN_VAULT_DIR` | Optional Obsidian folder for daily digest exports | No |
+| `EARNINGS_NOTES_DIR` | Local directory for structured earnings notes | No |
+| `MIMI_DOC_PATH` | Optional local strategy-note Markdown source | No |
+| `ADMIN_API_TOKEN` | Protect remote or tunnelled state-changing API requests | Recommended |
 | `BACKGROUND_JOBS_ENABLED` | Run scheduler and notification loops | No; defaults to `true` |
 
 Never commit `backend/.env`, service-account JSON, database files, or access
@@ -175,14 +187,17 @@ Default local addresses:
 - API: <http://localhost:6000>
 - API documentation: <http://localhost:6000/docs>
 
-Override ports with `STOCKS_FRONTEND_PORT` and `STOCKS_BACKEND_PORT`.
-If `cloudflared` is installed, `start.sh` also starts a temporary public tunnel.
+Override host/ports with `STOCKS_BACKEND_HOST`, `STOCKS_BACKEND_PORT`, and
+`STOCKS_FRONTEND_PORT` (and `VITE_BASE_PATH` if serving outside `/stocks/`).
+By default, `start.sh` binds the API to `127.0.0.1` and stays local-only; pass
+`./start.sh --tunnel` (or `STOCKS_ENABLE_TUNNEL=1`) to opt in to a temporary
+Cloudflare quick tunnel.
 
 To run services separately:
 
 ```bash
 # API
-uv run uvicorn backend.app.main:app --host 127.0.0.1 --port 6000 --reload
+uv run uvicorn backend.app.main:app --host 127.0.0.1 --port 6000 --proxy-headers --reload
 
 # Web
 STOCKS_BACKEND_PORT=6000 npm --prefix frontend run dev -- --port 4000
@@ -193,15 +208,17 @@ STOCKS_BACKEND_PORT=6000 npm --prefix frontend run dev -- --port 4000
 Read requests are available to the configured CORS origins. State-changing
 `/api` requests follow these rules:
 
-1. With no `ADMIN_API_TOKEN`, mutations are accepted only from loopback.
-2. With a token configured, every mutation must provide either
+1. Direct loopback requests (for local scripts and schedulers) are allowed.
+2. Remote requests — as well as requests arriving through a reverse proxy or
+   Cloudflare tunnel (`X-Forwarded-For`, `CF-Connecting-IP`, `CF-Ray`) — are
+   rejected unless `ADMIN_API_TOKEN` is configured and presented via
    `X-API-Key: <token>` or `Authorization: Bearer <token>`.
 3. The web client reads the token from the browser local-storage key
    `stock-radar-admin-token`.
 
 For remote access, configure `ADMIN_API_TOKEN`, terminate TLS at a trusted
-gateway, and restrict network exposure. The development tunnel is not a
-production deployment configuration.
+gateway, and restrict network exposure. The development tunnel is opt-in and
+not a production deployment configuration.
 
 ## Data and background jobs
 
@@ -271,9 +288,12 @@ groups include:
 | `/api/signals` | Technical signal scanning and watchlists |
 | `/api/portfolio` | Portfolios, holdings, deposits, and Google Sheets sync |
 | `/api/war-room` | Decisions, journals, risk context, and daily operations |
+| `/api/intraday` | Live Desk feed, intraday events, AI manager runs, and decisions |
+| `/api/options-flow` | Unusual options activity snapshots, ticker flow, and OI confirmation |
 | `/api/opportunities` | Discovery and ranked market setups |
 | `/api/earnings` | Calendar and earnings workflow |
-| `/api/stock-chat` | Contextual research sessions |
+| `/api/earnings-notes` | Structured earnings notes, conclusions, and thesis tracking |
+| `/api/stock-chat` | Contextual research sessions and unified Q&A log |
 | `/api/data` | Dataset status, reload jobs, and job status |
 | `/api/health` | Liveness check |
 
@@ -340,3 +360,7 @@ stock-radar/
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, test, commit, migration, and
 data-safety guidelines. Security issues should follow [`SECURITY.md`](SECURITY.md).
+
+## License
+
+Licensed under the [MIT License](LICENSE).

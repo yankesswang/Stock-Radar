@@ -1,36 +1,56 @@
-#!/bin/zsh
-# Daily earnings-note automation, fired by launchd (com.arthur.earnings-notes).
+#!/usr/bin/env bash
+# Daily earnings-note automation (macOS launchd or Linux cron).
 #
 # Flow: refresh calendar -> EDGAR-confirm which watched tickers reported
 # recently without a note -> chunk them into batches of $BATCH -> one headless
 # claude -p session per chunk (the 2nd+ note in a session rides on the cached
 # prefix: system prompt, SKILL rules, template understanding all warm).
-# launchd cannot touch ~/Documents (TCC), so headless notes go to staging;
-# sync_staged.sh (run interactively) moves them into the Obsidian vault.
+# Headless notes go to staging; sync_staged.sh moves them into the vault.
 #
 # Env knobs:
-#   DRY_RUN=1   print what would run, no claude calls
-#   MODEL=opus  model override for claude -p
-#   WAIT=2      days to wait after the 8-K before generating (transcripts out)
-#   WINDOW=6    how many days back to look (backfill: WINDOW=14)
-#   BATCH=2     notes per claude session (default 2 for cache reuse)
+#   DRY_RUN=1          print what would run, no claude calls
+#   MODEL=opus         model override for claude -p
+#   WAIT=2             days to wait after the 8-K before generating (transcripts out)
+#   WINDOW=6           how many days back to look (backfill: WINDOW=14)
+#   BATCH=2            notes per claude session (default 2 for cache reuse)
+#   EARNINGS_LOG_DIR   directory for earnings_cron.log
+#   EARNINGS_STAGE_DIR staging/state directory
 
 set -u
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_PATH="$SCRIPT_DIR/$(basename "$0")"
 if [[ "${EARNINGS_LOCKED:-0}" != "1" ]]; then
-  exec /usr/bin/env python3 "${0:A:h}/cron_lock.py" "${0:A}" "$@"
+  exec /usr/bin/env python3 "$SCRIPT_DIR/cron_lock.py" "$SCRIPT_PATH" "$@"
 fi
-# launchd starts us with a bare PATH, so `claude` is not on it (2026-08-03: three
-# chunks failed with "command not found: claude" and their markers blocked retries)
+
+# launchd/cron starts with a bare PATH, so `claude` may not be on PATH
 CLAUDE="${CLAUDE_BIN:-$HOME/.local/bin/claude}"
 [[ -x "$CLAUDE" ]] || CLAUDE="$(command -v claude 2>/dev/null || echo claude)"
-ER="$HOME/Projects/Arthur_App/stock-radar/scripts/earnings"
-LOGDIR="$HOME/Projects/Arthur_App/logs"
-STAGE="$HOME/.arthur-digest/earnings_notes"
+
+ER="$SCRIPT_DIR"
+PROJECT_ROOT="$(cd "$ER/../.." && pwd)"
+if [[ -n "${EARNINGS_LOG_DIR:-}" ]]; then
+  LOGDIR="$EARNINGS_LOG_DIR"
+elif [[ -d "$HOME/Projects/Arthur_App" ]]; then
+  LOGDIR="$HOME/Projects/Arthur_App/logs"
+else
+  LOGDIR="$PROJECT_ROOT/logs"
+fi
+if [[ -n "${EARNINGS_STAGE_DIR:-}" ]]; then
+  STAGE="$EARNINGS_STAGE_DIR"
+elif [[ -d "$HOME/.arthur-digest" || -d "$HOME/Projects/Arthur_App" ]]; then
+  STAGE="$HOME/.arthur-digest/earnings_notes"
+else
+  STAGE="$HOME/.stock-radar/earnings_notes"
+fi
+WORKDIR="${EARNINGS_WORKDIR:-$PROJECT_ROOT}"
+[[ -d "$HOME/Projects/Arthur_App" && -z "${EARNINGS_WORKDIR:-}" ]] && WORKDIR="$HOME/Projects/Arthur_App"
+
 LOCKDIR="$STAGE/state"
 mkdir -p "$LOGDIR" "$LOCKDIR"
 LOG="$LOGDIR/earnings_cron.log"
 BATCH=${BATCH:-2}
-if [[ "$BATCH" != <-> ]] || (( BATCH < 1 )); then
+if [[ ! "$BATCH" =~ ^[0-9]+$ ]] || (( BATCH < 1 )); then
   echo "BATCH must be a positive integer" >&2
   exit 2
 fi
@@ -57,14 +77,11 @@ if ! /usr/bin/env python3 "$ER/earnings_calendar.py" pending \
 fi
 
 # collect runnable tickers (marker = already attempted this filing, skip)
-typeset -a QUEUE
+QUEUE=()
 while read -r TICKER FILED; do
   [[ -z "$TICKER" ]] && continue
   if [[ -e "$LOCKDIR/${TICKER}_${FILED}" ]]; then
-    # 標記存在但 pending 仍列出它 = 上次嘗試沒產出筆記。正常失敗會在下面清標記，
-    # 但整支腳本被殺（機器睡眠、launchd 逾時）時清不到：NVDA 2026-08-26 就這樣被
-    # 一個 285 byte 的殘骸 log 擋了 12 天。超過 2 天的舊標記視為失敗，放行重試；
-    # pending 的 6 天窗口保證不會無限重跑。
+    # 標記存在但 pending 仍列出它 = 上次嘗試沒產出筆記。超過 2 天的舊標記視為失敗，放行重試。
     if [[ -n "$(find "$LOCKDIR" -maxdepth 1 -name "${TICKER}_${FILED}" -mtime +2 2>/dev/null)" ]]; then
       [[ "${DRY_RUN:-0}" != "1" ]] && rm -f "$LOCKDIR/${TICKER}_${FILED}"
       echo "[$(date '+%F %T')] $TICKER $FILED stale marker (>2d, no note), retrying" >> "$LOG"
@@ -76,8 +93,7 @@ while read -r TICKER FILED; do
   QUEUE+=("$TICKER $FILED")
 done < "$PENDING_FILE"
 
-HEADLESS_NOTE="headless 模式注意：本程序由 launchd 執行，寫不進 ~/Documents（TCC）。
-筆記與附件請寫到 $STAGE/vault-staging/投資/財報筆記/{產業}/{TICKER}/{年度}_{Q}/
+HEADLESS_NOTE="headless 模式注意：本程序由排程執行，筆記與附件請寫到 $STAGE/vault-staging/投資/財報筆記/{產業}/{TICKER}/{年度}_{Q}/
 （層狀結構同 vault，見 SKILL Step 4）。每份筆記完成後照 SKILL Step 6 回寫 registry
 （note_path 填 vault 相對路徑）。
 排版：寫完必跑 python3 $ER/lint_note_format.py <筆記路徑>，出現 FAIL 就照它列的行號
@@ -90,23 +106,23 @@ HEADLESS_NOTE="headless 模式注意：本程序由 launchd 執行，寫不進 ~
 市場共識、公司財測、自行推估分開標示；利潤率差用百分點。
 DCF 需列預測年限、逐年現金流、折現與終值；不得把立即永續公式說成十年達成模型。"
 
-i=1
-while (( i <= ${#QUEUE[@]} )); do
-  typeset -a CHUNK
-  CHUNK=("${(@)QUEUE[$i,$((i + BATCH - 1))]}")
+i=0
+while (( i < ${#QUEUE[@]} )); do
+  CHUNK=("${QUEUE[@]:i:BATCH}")
   (( i += BATCH ))
 
-  TICKERS=(); NAMES=""
+  TICKERS=()
+  NAMES=""
   for entry in "${CHUNK[@]}"; do
     T="${entry%% *}"
     TICKERS+=("$T")
     NAMES+="${NAMES:+-}$T"
   done
 
-  PROMPT="/earnings-note ${TICKERS[1]}"
+  PROMPT="/earnings-note ${TICKERS[0]}"
   if (( ${#TICKERS[@]} > 1 )); then
     PROMPT+="
-完成 ${TICKERS[1]} 的筆記與 registry 回寫後，「在同一個 session 內」緊接著處理："
+完成 ${TICKERS[0]} 的筆記與 registry 回寫後，「在同一個 session 內」緊接著處理："
     for T in "${TICKERS[@]:1}"; do
       PROMPT+="
 /earnings-note $T"
@@ -142,7 +158,7 @@ $(cat "$ER/EDITORIAL.md")"
   # would false-positive on an earlier attempt's limit message
   CHUNK_LOG="$LOGDIR/earnings_note_${NAMES}_$(date +%F_%H%M%S).log"
   (
-    cd "$HOME/Projects/Arthur_App" || exit 1
+    cd "$WORKDIR" || exit 1
     MODEL_ARGS=()
     [[ -n "${MODEL:-}" ]] && MODEL_ARGS=(--model "$MODEL")
     "$CLAUDE" -p "$PROMPT" \
@@ -168,16 +184,15 @@ $(cat "$ER/EDITORIAL.md")"
   done
   (( RC != 0 )) && FAILED=1
   if (( RC != 0 || CHUNK_FAILED != 0 )); then
-    # Usage limit aborts the batch — but instead of just dropping it, register a
-    # rerun for after the quota resets. claude_guard reads the reset time from the
-    # `resets ...` line claude prints; claude-retry (every 10 min) picks it up.
+    # Usage limit aborts the batch — register a rerun for after quota resets.
     if grep -qiE "hit your .{0,24}limit" "$CHUNK_LOG" 2>/dev/null; then
       echo "[$(date '+%F %T')] usage limit, aborting batch" >> "$LOG"
       GUARD="$HOME/Projects/Arthur_App/scripts/lib/claude_guard.py"
+      [[ -f "$GUARD" ]] || GUARD="$PROJECT_ROOT/src/claude_guard.py"
       if [[ -f "$GUARD" && -z "${CLAUDE_GUARD_RETRY:-}" ]]; then
         python3 "$GUARD" note-limit --text-file "$CHUNK_LOG" >> "$LOG" 2>&1 || true
         python3 "$GUARD" defer --job earnings-notes --cwd "$HOME" \
-          -- /bin/zsh -lc "exec \"$ER/earnings_cron.sh\"" >> "$LOG" 2>&1 || true
+          -- /usr/bin/env bash -lc "exec \"$ER/earnings_cron.sh\"" >> "$LOG" 2>&1 || true
         echo "[$(date '+%F %T')] rerun queued for after quota reset" >> "$LOG"
       fi
       break
@@ -186,7 +201,6 @@ $(cat "$ER/EDITORIAL.md")"
 done
 
 # Sync errors are operational failures, including TCC and content conflicts.
-# sync_staged.sh also updates 待閱讀清單.md once the notes are in the vault.
 if [[ "${DRY_RUN:-0}" != "1" ]]; then
   if ! "$ER/sync_staged.sh" >> "$LOG" 2>&1; then
     echo "[$(date '+%F %T')] sync failed; staging retained, see errors above" >> "$LOG"

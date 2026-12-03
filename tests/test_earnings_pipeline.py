@@ -345,20 +345,20 @@ class CronTests(unittest.TestCase):
             er.mkdir(parents=True)
             (er / 'earnings_cron.sh').write_text((SCRIPTS / 'earnings_cron.sh').read_text())
             (er / 'EDITORIAL.md').write_text((SCRIPTS / 'EDITORIAL.md').read_text())
-            (er / 'sync_staged.sh').write_text('#!/bin/zsh\nexit 3\n')
+            (er / 'sync_staged.sh').write_text('#!/usr/bin/env bash\nexit 3\n')
             (er / 'sync_staged.sh').chmod(0o755)
             bin_dir = home / 'bin'; bin_dir.mkdir()
             python = bin_dir / 'python3'
-            python.write_text('''#!/bin/zsh
-case "$1:t" in
-  earnings_calendar.py) [[ "$2" = pending ]] && print 'GOOD 2026-11-13\nBAD 2026-11-13'; exit 0 ;;
+            python.write_text('''#!/usr/bin/env bash
+case "$(basename "$1")" in
+  earnings_calendar.py) [[ "$2" = pending ]] && printf 'GOOD 2026-11-13\\nBAD 2026-11-13\\n'; exit 0 ;;
   verify_completion.py) [[ "$2" = snapshot ]] && exit 0; [[ "$3" = GOOD ]] && exit 0; exit 1 ;;
 esac
 exit 2
 '''); python.chmod(0o755)
-            claude = bin_dir / 'claude'; claude.write_text('#!/bin/zsh\nprint "No note was written: this long explanation is not success."\n'); claude.chmod(0o755)
+            claude = bin_dir / 'claude'; claude.write_text('#!/usr/bin/env bash\nprintf "No note was written: this long explanation is not success.\\n"\n'); claude.chmod(0o755)
             env = {**os.environ, 'HOME': str(home), 'EARNINGS_LOCKED': '1', 'CLAUDE_BIN': str(claude), 'PATH': str(bin_dir) + ':' + os.environ['PATH']}
-            run = subprocess.run(['/bin/zsh', str(er / 'earnings_cron.sh')], env=env, capture_output=True, text=True)
+            run = subprocess.run(['/usr/bin/env', 'bash', str(er / 'earnings_cron.sh')], env=env, capture_output=True, text=True)
             self.assertEqual(run.returncode, 1, run.stderr)
             state = home / '.arthur-digest/earnings_notes/state'
             self.assertTrue((state / 'GOOD_2026-11-13').exists())

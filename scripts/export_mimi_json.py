@@ -17,11 +17,12 @@ stop_loss / date_first / callouts) so downstream DB sync keeps working, PLUS
 new fields: action_light, price_rec, price_now, return_pct, entry, target,
 catalyst, logic, risk, history.
 """
-import re, json
+import os, re, json
 from pathlib import Path
 
-SRC = Path('/Users/yankesswang/Documents/arthurwang_DB/投資/mimi操作建議總表.md')
-DST = Path('/Users/yankesswang/Documents/arthurwang_DB/投資/mimi操作建議總表.json')
+_MIMI_ENV = os.environ.get("MIMI_DOC_PATH", "").strip()
+SRC = Path(_MIMI_ENV).expanduser() if _MIMI_ENV else Path("mimi操作建議總表.md")
+DST = SRC.with_suffix(".json")
 
 DATE_RE     = re.compile(r'\d{4}-\d{2}-\d{2}|\d{4}-\d{2}')
 DATE_FULL   = re.compile(r'\d{4}-\d{2}-\d{2}')

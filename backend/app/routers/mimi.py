@@ -31,7 +31,16 @@ PORTFOLIO_CSV = settings.DATA_DIR / "portfolio.csv"
 PORTFOLIO_SKIP = {"", "CASH", "ETORO"}
 
 EXPORT_SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "export_mimi_json.py"
-MIMI_JSON = Path(settings.MIMI_DOC_PATH).expanduser().parent / "mimi操作建議總表.json"
+
+
+def _mimi_doc_path() -> Path | None:
+    raw = settings.MIMI_DOC_PATH.strip()
+    return Path(raw).expanduser() if raw else None
+
+
+def _mimi_json_path() -> Path | None:
+    doc = _mimi_doc_path()
+    return doc.parent / "mimi操作建議總表.json" if doc is not None else None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -180,9 +189,9 @@ def _load_mimi_sections() -> tuple[dict[str, str], str | None]:
     sections: dict[str, str] = {}
     error: str | None = None
     try:
-        doc = Path(settings.MIMI_DOC_PATH).expanduser()
-        if not doc.exists():
-            error = "找不到 Mimi 筆記檔案，僅顯示已同步欄位"
+        doc = _mimi_doc_path()
+        if doc is None or not doc.exists():
+            error = "未設定或找不到策略筆記檔案，僅顯示已同步欄位"
         else:
             sections = _split_mimi_sections(doc.read_text(encoding="utf-8"))
     except (PermissionError, OSError) as e:  # TCC denial surfaces here (EDEADLK/EPERM)
@@ -196,7 +205,9 @@ def _load_mimi_sections() -> tuple[dict[str, str], str | None]:
 
 def _vault_info() -> tuple[str, Path, str]:
     """(vault name, vault root, doc path relative to vault) for the Mimi doc."""
-    doc = Path(settings.MIMI_DOC_PATH).expanduser()
+    doc = _mimi_doc_path()
+    if doc is None:
+        return "", Path("."), ""
     parts = doc.parts
     vault_name = doc.parent.name
     vault_root = doc.parent
@@ -436,10 +447,11 @@ def sync_mimi_watchlist(db: Session = Depends(get_db)):
     if result.returncode != 0:
         return {"ok": False, "error": result.stderr[:500], "synced": 0}
 
-    if not MIMI_JSON.exists():
-        return {"ok": False, "error": "JSON output not found", "synced": 0}
+    mimi_json = _mimi_json_path()
+    if mimi_json is None or not mimi_json.exists():
+        return {"ok": False, "error": "MIMI_DOC_PATH is not configured or JSON output not found", "synced": 0}
 
-    records = json.loads(MIMI_JSON.read_text(encoding="utf-8"))
+    records = json.loads(mimi_json.read_text(encoding="utf-8"))
 
     _ensure_columns(db)  # auto-add new-format columns to existing SQLite table
 

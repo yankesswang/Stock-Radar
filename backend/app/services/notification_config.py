@@ -6,20 +6,24 @@ from pathlib import Path
 from ..config import settings
 
 
-TELEGRAM_ENV_FALLBACKS = (
-    Path("/Users/yankesswang/Desktop/Projects/Arthur_App/.env"),
-    Path("/Users/yankesswang/openclaw_backup/.env"),
-)
-LINE_ENV_FALLBACKS = (
-    *TELEGRAM_ENV_FALLBACKS,
-    Path("/Users/yankesswang/.config/digest/.env"),
-    Path("/Users/yankesswang/.hn-daily-digest/.env"),
-)
+def _configured_env_paths() -> list[Path]:
+    paths: list[Path] = []
+    primary = settings.TELEGRAM_ENV_FILE.strip()
+    if primary:
+        paths.append(Path(primary).expanduser())
+
+    extra = os.environ.get("NOTIFICATION_ENV_FILES", "").strip()
+    if extra:
+        for raw in extra.split(os.pathsep):
+            cleaned = raw.strip()
+            if cleaned:
+                paths.append(Path(cleaned).expanduser())
+    return paths
 
 
 def read_env_file(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
-    if not path.exists():
+    if not path.exists() or not path.is_file():
         return values
 
     for raw_line in path.read_text(encoding="utf-8").splitlines():
@@ -37,8 +41,7 @@ def telegram_config() -> tuple[str, str]:
     if token and chat_id:
         return token, chat_id
 
-    env_paths = (Path(settings.TELEGRAM_ENV_FILE).expanduser(), *TELEGRAM_ENV_FALLBACKS)
-    for env_path in env_paths:
+    for env_path in _configured_env_paths():
         env_values = read_env_file(env_path)
         if not env_values:
             continue
@@ -63,8 +66,7 @@ def line_access_token() -> str:
     if token:
         return token
 
-    env_paths = (Path(settings.TELEGRAM_ENV_FILE).expanduser(), *LINE_ENV_FALLBACKS)
-    for env_path in env_paths:
+    for env_path in _configured_env_paths():
         env_values = read_env_file(env_path)
         token = (
             env_values.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()

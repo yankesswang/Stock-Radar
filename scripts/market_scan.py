@@ -24,6 +24,7 @@
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -50,11 +51,14 @@ from src.analysis.vault_notes import build_thesis_section
 TAIPEI_TZ = ZoneInfo("Asia/Taipei")
 AGENT_DIR = PROJECT_ROOT / "agent"
 
-# 全系統共用的 claude 精簡旗標（Arthur_App/scripts/lib/claude_guard.py）
+# 共用的 claude 精簡旗標：優先外層共用版，獨立環境回退至專案內建 src.claude_guard
 _GUARD_LIB = PROJECT_ROOT.parent / "scripts" / "lib"
-if str(_GUARD_LIB) not in sys.path:
+if _GUARD_LIB.exists() and str(_GUARD_LIB) not in sys.path:
     sys.path.insert(0, str(_GUARD_LIB))
-import claude_guard as _guard  # noqa: E402
+try:
+    import claude_guard as _guard  # noqa: E402
+except ModuleNotFoundError:
+    from src import claude_guard as _guard  # noqa: E402
 BACKEND_BASE = "http://127.0.0.1:6000"
 OPP_DIR = Path(settings.DATA_DIR) / "agent" / "opportunities"
 
@@ -596,8 +600,12 @@ def main() -> None:
     print("\n✅ Market Scan 完成！")
 
 
-MIRROR_DIR = Path.home() / ".arthur-digest" / "stock"
-VAULT_DIR = Path("/Users/yankesswang/Documents/arthurwang_DB/投資/Stock Digest")
+MIRROR_DIR = Path(os.environ.get("STOCK_DIGEST_MIRROR_DIR", "~/.stock-radar/stock")).expanduser()
+VAULT_DIR = (
+    Path(settings.OBSIDIAN_VAULT_DIR).expanduser()
+    if settings.OBSIDIAN_VAULT_DIR.strip()
+    else None
+)
 
 
 def _save_note(scan_date: date, record: dict, brief: str, vault: bool) -> None:
@@ -610,7 +618,7 @@ def _save_note(scan_date: date, record: dict, brief: str, vault: bool) -> None:
         print(f"[mirror] Saved: {mirror_path}")
     except Exception as e:
         print(f"[mirror] 鏡像寫入失敗（略過）：{e}")
-    if vault:
+    if vault and VAULT_DIR is not None:
         try:
             vault_path = VAULT_DIR / scan_date.isoformat() / "🔭 Market Scan.md"
             vault_path.parent.mkdir(parents=True, exist_ok=True)

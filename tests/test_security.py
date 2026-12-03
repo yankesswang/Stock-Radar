@@ -35,6 +35,45 @@ class MutationAuthorizationTests(unittest.TestCase):
             )
         )
 
+    def test_proxied_loopback_write_requires_token(self):
+        # Traffic arriving via Cloudflare Tunnel -> Vite proxy -> uvicorn has
+        # client_host=127.0.0.1, but forwarding headers prove it is remote.
+        self.assertFalse(
+            self._allowed(
+                host="127.0.0.1",
+                token="",
+                headers={"x-forwarded-for": "203.0.113.7"},
+            )
+        )
+        self.assertFalse(
+            self._allowed(
+                host="127.0.0.1",
+                token="secret",
+                headers={"cf-connecting-ip": "203.0.113.7"},
+            )
+        )
+        self.assertFalse(
+            self._allowed(
+                host="127.0.0.1",
+                token="secret",
+                headers={"cf-ray": "8f1234567890abcd-TPE"},
+            )
+        )
+        self.assertTrue(
+            self._allowed(
+                host="127.0.0.1",
+                token="secret",
+                headers={"cf-connecting-ip": "203.0.113.7", "x-api-key": "secret"},
+            )
+        )
+        self.assertTrue(
+            self._allowed(
+                host="127.0.0.1",
+                token="secret",
+                headers={"x-forwarded-for": "127.0.0.1"},
+            )
+        )
+
     def _allowed(
         self,
         *,

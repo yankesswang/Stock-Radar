@@ -45,7 +45,11 @@ if str(PROJECT_ROOT) not in sys.path:
 
 TAIPEI_TZ = ZoneInfo("Asia/Taipei")
 REPORT_DIR = Path(settings.DATA_DIR) / "ai_reports"
-OBSIDIAN_DIR = Path("/Users/yankesswang/Documents/arthurwang_DB/投資/Stock Digest")
+OBSIDIAN_DIR = (
+    Path(settings.OBSIDIAN_VAULT_DIR).expanduser()
+    if settings.OBSIDIAN_VAULT_DIR.strip()
+    else None
+)
 _DATE_RE_LEN = 10  # YYYY-MM-DD
 
 # 批次跑 claude 的併發數（claude CLI 偏慢，保守限流避免被卡）
@@ -639,8 +643,8 @@ def generate_ai_portfolio_report(
     )
     (REPORT_DIR / f"{report_date}.md").write_text(markdown, encoding="utf-8")
 
-    # 2) Obsidian 備份
-    if to_obsidian:
+    # 2) Obsidian 備份（有設定 OBSIDIAN_VAULT_DIR 才寫入）
+    if to_obsidian and OBSIDIAN_DIR is not None:
         try:
             day_dir = OBSIDIAN_DIR / report_date
             day_dir.mkdir(parents=True, exist_ok=True)

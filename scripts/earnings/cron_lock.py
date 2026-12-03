@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-lock = Path.home() / '.arthur-digest/earnings_notes/cron.lock'
+stage_dir = Path(os.environ.get('EARNINGS_STAGE_DIR', '~/.stock-radar/earnings_notes')).expanduser()
+lock = stage_dir / 'cron.lock'
 lock.parent.mkdir(parents=True, exist_ok=True)
 with lock.open('a') as handle:
     try:
@@ -15,7 +16,7 @@ with lock.open('a') as handle:
         print('earnings cron already running', file=sys.stderr)
         raise SystemExit(0)
     # Pass the FD so descendants retain the lock even if this wrapper is killed.
-    result = subprocess.run(['/bin/zsh', *sys.argv[1:]],
+    result = subprocess.run(['/usr/bin/env', 'bash', *sys.argv[1:]],
                             env={**os.environ, 'EARNINGS_LOCKED': '1'},
                             pass_fds=(handle.fileno(),))
     raise SystemExit(result.returncode)

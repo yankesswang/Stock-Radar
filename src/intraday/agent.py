@@ -254,7 +254,10 @@ def budget_ok(events: list[dict], cfg: dict) -> tuple[bool, str]:
 
 def run(events: list[dict], snap: dict, cfg: dict | None = None) -> dict:
     """叫經理人處理一批事件。回 {status, decisions, run_id, ...}。"""
-    import claude_guard as guard
+    try:
+        import claude_guard as guard
+    except ModuleNotFoundError:
+        from src import claude_guard as guard
 
     cfg = cfg or load_config()
     # 同檔多事件合併，緊急的先

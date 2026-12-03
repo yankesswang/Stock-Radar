@@ -1,7 +1,7 @@
 [project]
 name = "stock-radar"
 version = "1.0.0"
-description = "Local-first stock valuation, signals, and portfolio platform"
+description = "Local-first equity research workbench for DCF valuation, SEC filings, technical signals, options flow, portfolio risk, and AI-assisted live briefings"
 requires-python = ">=3.10,<3.14"
 dependencies = [
   "alembic>=1.14.0",

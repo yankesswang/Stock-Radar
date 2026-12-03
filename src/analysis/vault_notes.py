@@ -37,9 +37,9 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 VAULT_ROOT = Path(os.environ.get(
-    "VAULT_NOTES_VAULT", "~/Documents/arthurwang_DB/投資")).expanduser()
+    "VAULT_NOTES_VAULT", "~/.stock-radar/vault")).expanduser()
 MIRROR_ROOT = Path(os.environ.get(
-    "VAULT_NOTES_MIRROR", "~/.arthur-digest/vault_notes/vault-mirror")).expanduser()
+    "VAULT_NOTES_MIRROR", "~/.stock-radar/vault_notes/vault-mirror")).expanduser()
 STATE_PATH = MIRROR_ROOT.parent / "state.json"
 INDEX_PATH = PROJECT_ROOT / "data" / "agent" / "vault-notes" / "index.json"
 

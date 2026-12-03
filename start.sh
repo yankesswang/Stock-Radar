@@ -1,14 +1,28 @@
 #!/usr/bin/env bash
 # start.sh — Launch backend (FastAPI), frontend (Vite), and optional Cloudflare tunnel.
-# Usage: ./start.sh
+# Usage: ./start.sh [--tunnel]
 # Stop all with Ctrl+C.
 
 PROJECT_ROOT="$(cd "$(dirname "$0")" && pwd)"
 
-# Must match what Arthur.OS start-all.sh uses, otherwise the portal's health
-# check (:6000) and the Vite /api proxy both point at a backend that isn't there.
+BACKEND_HOST="${STOCKS_BACKEND_HOST:-127.0.0.1}"
 BACKEND_PORT="${STOCKS_BACKEND_PORT:-6000}"
 FRONTEND_PORT="${STOCKS_FRONTEND_PORT:-4000}"
+ENABLE_TUNNEL="${STOCKS_ENABLE_TUNNEL:-0}"
+
+for arg in "$@"; do
+    case "$arg" in
+        --tunnel)
+            ENABLE_TUNNEL=1
+            ;;
+        -h|--help)
+            echo "Usage: ./start.sh [--tunnel]"
+            echo "  --tunnel  Also start a temporary Cloudflare quick tunnel (opt-in)."
+            exit 0
+            ;;
+    esac
+done
+
 # The Vite proxy reads this to find the backend.
 export STOCKS_BACKEND_PORT="$BACKEND_PORT"
 
@@ -52,48 +66,49 @@ cleanup() {
 trap cleanup INT TERM
 
 # ── Backend ───────────────────────────────────────────────────────────────────
-log "Starting backend on port $BACKEND_PORT…"
+log "Starting backend on ${BACKEND_HOST}:${BACKEND_PORT}…"
 cd "$PROJECT_ROOT"
 
 if command -v uv &>/dev/null; then
-    uv run python -m uvicorn backend.app.main:app --host 0.0.0.0 --port "$BACKEND_PORT" --reload &
+    uv run python -m uvicorn backend.app.main:app --host "$BACKEND_HOST" --port "$BACKEND_PORT" --proxy-headers --reload &
 elif command -v uvicorn &>/dev/null; then
-    uvicorn backend.app.main:app --host 0.0.0.0 --port "$BACKEND_PORT" --reload &
+    uvicorn backend.app.main:app --host "$BACKEND_HOST" --port "$BACKEND_PORT" --proxy-headers --reload &
 else
     err "Neither uv nor uvicorn found. Install uv: https://docs.astral.sh/uv/"
     exit 1
 fi
 BACKEND_PID=$!
 
-# ── Cloudflare Tunnel ─────────────────────────────────────────────────────────
+# ── Optional Cloudflare Tunnel (opt-in via --tunnel or STOCKS_ENABLE_TUNNEL=1)
 TUNNEL_URL=""
-if command -v cloudflared &>/dev/null; then
-    log "Starting Cloudflare tunnel → http://localhost:${FRONTEND_PORT}…"
-    TUNNEL_LOG=$(mktemp)
-    cloudflared tunnel --url "http://localhost:${FRONTEND_PORT}" >"$TUNNEL_LOG" 2>&1 &
-    TUNNEL_PID=$!
-
-    # Poll up to 30 s for the tunnel URL in cloudflared's output
-    log "Waiting for tunnel URL (up to 30 s)…"
-    for i in $(seq 1 60); do
-        TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9-]*\.trycloudflare\.com' "$TUNNEL_LOG" 2>/dev/null | head -1)
-        [[ -n "$TUNNEL_URL" ]] && break
-        sleep 0.5
-    done
-
-    if [[ -n "$TUNNEL_URL" ]]; then
-        # No sed rewrite of vite.config.js here. It used to pin this run's hostname
-        # into a tracked source file, which then went stale on the next restart and
-        # made Vite 403 every tunnel request. vite.config.js now allows the whole
-        # .trycloudflare.com domain, so nothing needs patching.
-        ok "Tunnel ready → $TUNNEL_URL"
-    else
-        warn "Tunnel URL not detected within 30 s."
-        warn "Check cloudflared logs or run: tail $TUNNEL_LOG"
+if [[ "$ENABLE_TUNNEL" == "1" ]]; then
+    if [[ -z "${ADMIN_API_TOKEN:-}" ]] && ! grep -qE '^ADMIN_API_TOKEN=.+' "$PROJECT_ROOT/backend/.env" 2>/dev/null; then
+        warn "ADMIN_API_TOKEN is not set — remote write requests over the tunnel will be rejected (403)."
     fi
-else
-    warn "cloudflared not found — skipping tunnel."
-    warn "Install: https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/installation/"
+    if command -v cloudflared &>/dev/null; then
+        log "Starting Cloudflare tunnel → http://localhost:${FRONTEND_PORT}…"
+        TUNNEL_LOG=$(mktemp)
+        cloudflared tunnel --url "http://localhost:${FRONTEND_PORT}" >"$TUNNEL_LOG" 2>&1 &
+        TUNNEL_PID=$!
+
+        # Poll up to 30 s for the tunnel URL in cloudflared's output
+        log "Waiting for tunnel URL (up to 30 s)…"
+        for i in $(seq 1 60); do
+            TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9-]*\.trycloudflare\.com' "$TUNNEL_LOG" 2>/dev/null | head -1)
+            [[ -n "$TUNNEL_URL" ]] && break
+            sleep 0.5
+        done
+
+        if [[ -n "$TUNNEL_URL" ]]; then
+            ok "Tunnel ready → $TUNNEL_URL"
+        else
+            warn "Tunnel URL not detected within 30 s."
+            warn "Check cloudflared logs or run: tail $TUNNEL_LOG"
+        fi
+    else
+        warn "cloudflared not found — skipping tunnel."
+        warn "Install: https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/installation/"
+    fi
 fi
 
 # ── Frontend ──────────────────────────────────────────────────────────────────
@@ -113,7 +128,7 @@ FRONTEND_PID=$!
 cd "$PROJECT_ROOT"
 ok "All services started."
 echo ""
-echo "  Backend  → http://localhost:${BACKEND_PORT}"
+echo "  Backend  → http://${BACKEND_HOST}:${BACKEND_PORT}"
 echo "  Frontend → http://localhost:${FRONTEND_PORT}"
 if [[ -n "$TUNNEL_URL" ]]; then
     echo ""

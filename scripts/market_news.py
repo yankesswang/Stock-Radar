@@ -39,11 +39,14 @@ from zoneinfo import ZoneInfo
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-# 全系統共用的 claude 精簡旗標（Arthur_App/scripts/lib/claude_guard.py）
+# 共用的 claude 精簡旗標：優先外層共用版，獨立環境回退至專案內建 src.claude_guard
 _GUARD_LIB = PROJECT_ROOT.parent / "scripts" / "lib"
-if str(_GUARD_LIB) not in sys.path:
+if _GUARD_LIB.exists() and str(_GUARD_LIB) not in sys.path:
     sys.path.insert(0, str(_GUARD_LIB))
-import claude_guard as _guard  # noqa: E402
+try:
+    import claude_guard as _guard  # noqa: E402
+except ModuleNotFoundError:
+    from src import claude_guard as _guard  # noqa: E402
 
 from backend.app.config import settings
 # 個股新聞與 /api/stocks/{ticker}/news 同一個 Google News RSS 來源（含記憶體快取）

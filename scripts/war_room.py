@@ -72,6 +72,7 @@ from scripts.report_guard import apply_guards, render_audit_md, render_audit_sum
 from scripts.zh_terms import localize, zh_action
 from scripts.war_room_report import assemble_report, build_morning_brief, build_telegram_summary
 from scripts.daily_manifest import build_manifest, render_manifest_md, save_manifest
+from backend.app.config import settings
 from backend.app.database import SessionLocal
 # 財經 digest（每日 Substack 投資筆記）— 直接 import 讀檔，不打自己的 HTTP
 from backend.app.routers.finance_digest import load_recent_items
@@ -86,11 +87,14 @@ TAIPEI_TZ = ZoneInfo("Asia/Taipei")
 AGENT_DIR = PROJECT_ROOT / "agent"           # claude 的工作目錄（含 CLAUDE.md）
 AI_REPORT_DIR = PROJECT_ROOT / "data" / "ai_reports"
 
-# 全系統共用的 claude 精簡旗標（Arthur_App/scripts/lib/claude_guard.py）
+# 共用的 claude 精簡旗標：優先外層共用版，獨立環境回退至專案內建 src.claude_guard
 _GUARD_LIB = PROJECT_ROOT.parent / "scripts" / "lib"
-if str(_GUARD_LIB) not in sys.path:
+if _GUARD_LIB.exists() and str(_GUARD_LIB) not in sys.path:
     sys.path.insert(0, str(_GUARD_LIB))
-import claude_guard as _guard  # noqa: E402
+try:
+    import claude_guard as _guard  # noqa: E402
+except ModuleNotFoundError:
+    from src import claude_guard as _guard  # noqa: E402
 BACKEND_BASE = "http://127.0.0.1:6000"
 OPP_DIR = PROJECT_ROOT / "data" / "agent" / "opportunities"
 # launchd 服務寫不進 ~/Documents（TCC），完整復盤永遠先落地鏡像目錄；
@@ -378,7 +382,11 @@ def save_mirror_note(analysis_date: date, report_md: str) -> Path | None:
         return None
 
 
-VAULT_DIR = Path("/Users/yankesswang/Documents/arthurwang_DB/投資/Stock Digest")
+VAULT_DIR = (
+    Path(settings.OBSIDIAN_VAULT_DIR).expanduser()
+    if settings.OBSIDIAN_VAULT_DIR.strip()
+    else None
+)
 
 
 def save_vault_note(analysis_date: date, report_md: str, tickers: list[str]) -> Path | None:
@@ -389,6 +397,8 @@ def save_vault_note(analysis_date: date, report_md: str, tickers: list[str]) -> 
     檔名用 `🎖️ War Room.md`（與鏡像一致），不覆蓋 Stock Digest 自己的 `📊 Portfolio.md`。
     launchd context 下 ~/Documents 會被 TCC 擋，失敗不影響鏡像副本。
     """
+    if VAULT_DIR is None:
+        return None
     try:
         day_dir = VAULT_DIR / analysis_date.isoformat()
         day_dir.mkdir(parents=True, exist_ok=True)
