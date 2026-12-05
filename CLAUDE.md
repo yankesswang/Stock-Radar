@@ -115,6 +115,37 @@ uv run python scripts/sync_vault_notes.py --force    # 改了 parser 後全部�
 
 細節見 `docs/FLOW.md` 的「第一部分之三：觀點層」。
 
+## 作者績效（Mimi／FOMO SOC 建議帳本＋紀律回測）
+
+`src/author_recs.py`（邏輯）＋ `scripts/author_recs.py`（CLI／管線）＋
+`backend/app/routers/author_recs.py`（`/api/author-recs/*`）＋ 前端 `/author-recs`（監控 → 作者績效）。
+
+- **帳本**：掃 vault `投資/`、`Finance Digest/` 裡 2026 年起的 MimiVsJames（`深度會員/` 一律算 Mimi，
+  因為 source 欄位寫法有五六種、有的沒寫）與 FOMO SOC 筆記，`claude -p` 精簡模式（sonnet）抽成
+  `data/author-recs/notes/*.json`（一篇一檔）。增量靠 `state.json` 的 mtime:size。
+  同一篇常存兩份（深度會員/ 與主題資料夾），`load_recs` 以 作者+日+代號+動作+進場 去重。
+- **三種回測**：A 固定持有期 5/20/60 日與至今相對 SPY（看空／迴避反向計分）；B 單筆紀律交易
+  （停損優先序：作者停損價 → 作者 % → 作者均線 → 預設 -8%，盤中觸價；目標停利；最長 20 日）；
+  C 帳戶模擬（每筆 5%、最多 20 檔、同作者同代號不重複）。
+- **帳戶模擬一律跑 30 種隨機排序**（`portfolio_mc`）：滿倉時跳過哪些訊號是運氣，實測 Mimi
+  同一組參數今年報酬從 +6% 到 +33%。報告給 p10/p50/p90，曲線畫中位數那一次。**不要再用單一排序
+  的數字下結論**（2026-12-05 第一次回測就因此把年化報成 55–63%，實際中位數約 +18%）。
+- **兩個踩過的坑**：
+  - DataFrame 空值是 NaN，而 NaN 是 truthy：`if rec.stop_pct:` 會在沒寫停損時算出 NaN 停損價、
+    永不觸發。數值欄一律先過 `_f()`。JSON 輸出也要 `_clean_nan`，否則寫出非法的 `NaN`。
+  - 持有天數要用**該檔自己的交易日**（`_series`）數，不能用全部代號合併的日曆——合併日曆含台股、
+    日股交易日，美股的「20 天」會被縮短，目標價與時間出場都會錯。
+- **管線**：`pipeline_state` 的 `author_recs` 階段（依賴 market_news，最遲 06:50），跑
+  `scripts/author_recs.py --bundle`：增量抽取（每次最多 40 篇）→ 刷新股價 → 重算 → 新訊號與
+  昨日停損停利寫進合併晨報「🧭 作者訊號」段。completeness 改為依賴它。
+
+```bash
+uv run python scripts/author_recs.py --report-only --no-refresh-prices   # 不叫 claude、不抓價，只重算
+uv run python scripts/author_recs.py --dry-bundle                       # 看晨報段落
+uv run python scripts/author_recs.py --extract-only --limit 400         # 大量補抽（排在半夜）
+curl -s 'localhost:6000/api/author-recs/portfolio?horizons=short&use_stop=false' | jq '.sources[].portfolio.band'
+```
+
 ## 投資問答（StockChat）
 
 貼在畫面右緣正中的懸浮圓鈕（`components/StockChatDock.jsx`，設計沿用 FlightClaw 的

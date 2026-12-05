@@ -18,7 +18,7 @@ from .database import initialize_database
 from .jobs import job_registry
 from .observability import request_context_middleware
 from .security import mutation_is_authorized
-from .routers import stocks, valuations, industries, search, compare, screener, data, metrics_breakdown, statistics, ratios, forecast, dcf, scrape, pe, chart, signals, portfolio, earnings, scheduler, summary, industry_compare, alerts, watchlists, notifications, market, mimi, options, macro, finance_digest, stock_digest, market_news, news, ai_analysis, ai_report, sectors, war_room, opportunities, earnings_notes, segments, financials, stock_chat
+from .routers import stocks, valuations, industries, search, compare, screener, data, metrics_breakdown, statistics, ratios, forecast, dcf, scrape, pe, chart, signals, portfolio, earnings, scheduler, summary, industry_compare, alerts, watchlists, notifications, market, mimi, options, macro, finance_digest, stock_digest, market_news, news, ai_analysis, ai_report, sectors, war_room, opportunities, earnings_notes, segments, financials, stock_chat, author_recs
 from .routers import tabs
 from .routers import options_flow
 from .routers import intraday
@@ -155,6 +155,7 @@ app.include_router(news.router,             prefix="/api/stocks",            tag
 app.include_router(ai_analysis.router,      prefix="/api/stocks",            tags=["ai-analysis"])
 app.include_router(ai_report.router,        prefix="/api/ai-report",         tags=["ai-report"])
 app.include_router(war_room.router,         prefix="/api/war-room",          tags=["war-room"])
+app.include_router(author_recs.router,      prefix="/api/author-recs",       tags=["author-recs"])
 app.include_router(opportunities.router,    prefix="/api/opportunities",     tags=["opportunities"])
 app.include_router(stock_chat.router,       prefix="/api/stock-chat",        tags=["stock-chat"])
 app.include_router(tabs.router,             prefix="/api/stocks",            tags=["tabs"])

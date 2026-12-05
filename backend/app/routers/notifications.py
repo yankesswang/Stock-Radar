@@ -1576,6 +1576,16 @@ def _trigger_market_news_script(seen: dict) -> str | None:
     )
 
 
+def _trigger_author_recs(seen: dict) -> str | None:
+    """作者建議帳本（scripts/author_recs.py --bundle）：增量抽 Mimi／FOMO 新筆記（claude 精簡模式，
+    一天通常 1–5 篇）→ 刷新股價 → 紀律回測 → 新訊號／昨日停損停利寫進合併晨報。
+    依賴 market_news，最遲 06:50 起跑。"""
+    return _run_pipeline_stage(
+        "author_recs", script="author_recs.py", args=["--bundle"],
+        timeout=1200, label="作者訊號（author_recs）",
+    )
+
+
 def _trigger_completeness_check(seen: dict) -> str | None:
     """管線收尾：算當日完整性 manifest，缺件就推 Telegram。
 
@@ -1676,7 +1686,8 @@ async def telegram_notification_loop() -> None:
             # 全部卡死，復盤寫「後端離線無法驗證」（2026-11-13、11-14 都是）。
             for trigger in (_trigger_morning_prep, _trigger_daily_analysis_script,
                             _trigger_market_scan_script, _trigger_market_news_script,
-                            _trigger_completeness_check, _trigger_morning_push):
+                            _trigger_author_recs, _trigger_completeness_check,
+                            _trigger_morning_push):
                 event_id = await asyncio.to_thread(trigger, seen)
                 if event_id:
                     _mark_seen(seen, event_id)

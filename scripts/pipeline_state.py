@@ -70,7 +70,10 @@ STAGES: list[Stage] = [
           retry_cooldown_min=20),
     Stage("market_news", "📰 市場新聞", dt_time(6, 40), ("market_scan",), max_attempts=3,
           retry_cooldown_min=10),
-    Stage("completeness", "📋 完整性檢查", dt_time(7, 20), ("market_news",), max_attempts=2,
+    # 2026-12-05：作者建議帳本（Mimi／FOMO）增量抽取＋紀律回測，新訊號與昨日出場進晨報
+    Stage("author_recs", "🧭 作者訊號", dt_time(6, 50), ("market_news",), max_attempts=2,
+          retry_cooldown_min=10),
+    Stage("completeness", "📋 完整性檢查", dt_time(7, 20), ("author_recs",), max_attempts=2,
           retry_cooldown_min=15),
     # 各階段不再各推各的：最後合成一則晨報（scripts/morning_push.py）
     Stage("morning_push", "☀️ 合併晨報", dt_time(7, 30), ("completeness",), max_attempts=3,

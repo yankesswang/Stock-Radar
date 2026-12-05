@@ -2,7 +2,7 @@
 """
 合併晨報 —— 盤後管線的最後一段：把各階段落地在 morning_bundle 的文字組成「一則」推播。
 
-順序：War Room 90 秒晨報 → 組合收盤一行 → 機會掃描 → 市場新聞 → 週末復盤（週六）
+順序：War Room 90 秒晨報 → 組合收盤一行 → 機會掃描 → 作者訊號 → 市場新聞 → 週末復盤（週六）
      → 夜間異常波動 → 完整性問題（只有不完整才列）。
 細節（逐檔卡片、完整復盤、全部新聞）都在 portal，推播只放決策需要的。
 
@@ -113,7 +113,7 @@ def compose(d) -> str | None:
     pl = portfolio_lines()
     if pl:
         blocks.append("📊 組合收盤\n" + "\n".join(pl))
-    for key in ("market_scan", "market_news", "weekly"):
+    for key in ("market_scan", "author_recs", "market_news", "weekly"):
         if key in parts:
             blocks.append(parts[key])
     if "overnight" in parts:

@@ -28,6 +28,7 @@ const PriceAlerts = lazy(() => import('./pages/PriceAlerts'));
 const Watchlists = lazy(() => import('./pages/Watchlists'));
 const MarketDetail = lazy(() => import('./pages/MarketDetail'));
 const MimiWatchlist = lazy(() => import('./pages/MimiWatchlist'));
+const AuthorScorecard = lazy(() => import('./pages/AuthorScorecard'));
 const Macro = lazy(() => import('./pages/Macro'));
 const Sectors = lazy(() => import('./pages/Sectors'));
 const StockOptions = lazy(() => import('./pages/StockOptions'));
@@ -129,6 +130,7 @@ function App() {
             <Route path="/live" component={LiveDesk} />
             <Route path="/review" component={PostMarketReview} />
             <Route path="/mimi-watchlist" component={MimiWatchlist} />
+            <Route path="/author-recs" component={AuthorScorecard} />
             <Route path="/add-stock" component={AddStock} />
             <Route>
               <div className="container py-20 text-center text-[var(--text-muted)]">404 - Not Found</div>
