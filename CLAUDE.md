@@ -146,6 +146,22 @@ uv run python scripts/author_recs.py --extract-only --limit 400         # 大量
 curl -s 'localhost:6000/api/author-recs/portfolio?horizons=short&use_stop=false' | jq '.sources[].portfolio.band'
 ```
 
+### TradingAgents 第二意見（第三位「作者」）
+
+TradingAgents（TauricResearch 0.7.x 的 Python 多代理人框架：分析師 → 多空辯論 → 交易員 → 風控 → 經理）
+clone 在 `~/Projects/TradingAgents`，有自己的 **Python 3.12 venv**（它要 ≥3.11，stock-radar 是 3.10，裝不進來）。
+upstream main 已改成 Node 產品，0.7.x 只剩維護，所以是本地 clone 加兩個本地檔案：
+
+- `tradingagents/llm_clients/antigravity_client.py`：LLM 轉接層。`llm_provider="codex"` 走 `codex exec`
+  （吃 `~/.codex` 的 ChatGPT 登入，read-only sandbox、ephemeral、ignore-user-config）；`"antigravity"` 走 `agy -p`。
+  工具呼叫用 `--output-schema`／`--json-schema` 模擬；structured output 回 NotImplementedError 讓框架退回純文字。
+  **Antigravity 預設不用**：Google FAQ 禁止把 agy 當「external agent loop 的 raw model proxy」，有停權風險。
+- `stockradar_run.py`：跑指定代號、每檔寫 `data/trading-agents/{date}_{T}.json`（評等、經理決策、呼叫數、token）。
+
+`scripts/trading_agents.py` 挑最近 4 天 Mimi／FOMO 的買進訊號（最多 `TA_MAX=3` 檔、略過台日港股與已跑過的），
+子行程呼叫上面的 runner；`src/author_recs._ta_rows` 把評等轉成動作（Buy/Overweight→buy、Hold→hold、
+Underweight→reduce、Sell→sell，REVIEW 不收）進帳本。管線階段 `trading_agents` 排在 morning_push 之後，不拖慢晨報。
+
 ## 投資問答（StockChat）
 
 貼在畫面右緣正中的懸浮圓鈕（`components/StockChatDock.jsx`，設計沿用 FlightClaw 的

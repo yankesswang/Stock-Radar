@@ -78,6 +78,10 @@ STAGES: list[Stage] = [
     # 各階段不再各推各的：最後合成一則晨報（scripts/morning_push.py）
     Stage("morning_push", "☀️ 合併晨報", dt_time(7, 30), ("completeness",), max_attempts=3,
           retry_cooldown_min=5),
+    # 2026-12-05：TradingAgents 第二意見（多代理人辯論，LLM 走 codex exec），晨報送出後才跑、不拖慢晨報；
+    # 結果進作者績效帳本，隔天晨報與 /author-recs 看得到
+    Stage("trading_agents", "🤖 TradingAgents 第二意見", dt_time(8, 0), ("morning_push",),
+          max_attempts=1, retry_cooldown_min=30),
 ]
 STAGE_BY_KEY = {s.key: s for s in STAGES}
 

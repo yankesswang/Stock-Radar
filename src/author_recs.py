@@ -54,7 +54,8 @@ VAULT = Path(os.environ.get("AUTHOR_RECS_VAULT", "~/Documents/arthurwang_DB")).e
 SCAN_ROOTS = ["投資", "Finance Digest"]
 SKIP_DIR_PARTS = {"Stock Digest", "財報筆記", "2025-12_originals", ".obsidian", ".trash"}
 START_DATE = os.environ.get("AUTHOR_RECS_START", "2026-01-01")
-SOURCES = ("MimiVsJames", "FOMO SOC")
+SOURCES = ("MimiVsJames", "FOMO SOC", "TradingAgents")
+TA_DIR = PROJECT_ROOT / "data" / "trading-agents"   # scripts/trading_agents.py 的產出
 EXTRACTOR_VERSION = "v1"
 
 # 預設紀律（前端可調）
@@ -341,8 +342,33 @@ def seed_from_scratch(recs_dir: Path, r2_dir: Path | None = None) -> int:
     return n
 
 
-def load_recs() -> pd.DataFrame:
+_TA_ACTION = {"buy": "buy", "overweight": "buy", "hold": "hold", "underweight": "reduce", "sell": "sell"}
+
+
+def _ta_rows() -> list[dict]:
+    """TradingAgents（多代理人 LLM 框架）的決策當成第三位「作者」：評等 → 動作，波段、無點位。"""
     rows = []
+    for f in sorted(TA_DIR.glob("*.json")) if TA_DIR.exists() else []:
+        if f.name.endswith(".error.json"):
+            continue
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        act = _TA_ACTION.get(str(d.get("rating") or "").lower())
+        if not d.get("ok") or not act:
+            continue
+        text = re.sub(r"\s+", " ", d.get("final_trade_decision") or "")
+        rows.append({"source": "TradingAgents", "date": d["date"], "title": f"TradingAgents｜{d['ticker']}",
+                     "url": None, "rel": f"trading-agents/{f.name}", "ticker": d["ticker"], "action": act,
+                     "horizon": "swing", "entry_low": None, "entry_high": None, "stop_price": None,
+                     "stop_pct": None, "stop_ma": None, "target": None, "conditional": False,
+                     "quote": f"{d.get('rating')}｜{text[:100]}"})
+    return rows
+
+
+def load_recs() -> pd.DataFrame:
+    rows = _ta_rows()
     for f in NOTES_DIR.glob("*.json"):
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
@@ -820,7 +846,7 @@ def load_report() -> dict | None:
 
 # ── 晨報段落 ───────────────────────────────────────────────────────────────────
 
-SRC_SHORT = {"MimiVsJames": "Mimi", "FOMO SOC": "FOMO"}
+SRC_SHORT = {"MimiVsJames": "Mimi", "FOMO SOC": "FOMO", "TradingAgents": "TA"}
 HZ_ZH = {"short": "短線", "swing": "波段", "long": "長線", None: ""}
 ACT_ZH = {"buy": "買進", "add": "加碼", "hold": "續抱", "reduce": "減碼", "sell": "出場",
           "avoid": "迴避", "short": "放空", "watch": "觀察"}

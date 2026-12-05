@@ -1586,6 +1586,15 @@ def _trigger_author_recs(seen: dict) -> str | None:
     )
 
 
+def _trigger_trading_agents(seen: dict) -> str | None:
+    """TradingAgents 第二意見（scripts/trading_agents.py）：晨報送出後，對最近的作者買進訊號
+    （最多 3 檔）跑多代理人辯論，決策寫進作者績效帳本。LLM 走本機 codex exec（ChatGPT 登入）。"""
+    return _run_pipeline_stage(
+        "trading_agents", script="trading_agents.py", args=[],
+        timeout=4000, label="TradingAgents 第二意見（trading_agents）",
+    )
+
+
 def _trigger_completeness_check(seen: dict) -> str | None:
     """管線收尾：算當日完整性 manifest，缺件就推 Telegram。
 
@@ -1687,7 +1696,7 @@ async def telegram_notification_loop() -> None:
             for trigger in (_trigger_morning_prep, _trigger_daily_analysis_script,
                             _trigger_market_scan_script, _trigger_market_news_script,
                             _trigger_author_recs, _trigger_completeness_check,
-                            _trigger_morning_push):
+                            _trigger_morning_push, _trigger_trading_agents):
                 event_id = await asyncio.to_thread(trigger, seen)
                 if event_id:
                     _mark_seen(seen, event_id)

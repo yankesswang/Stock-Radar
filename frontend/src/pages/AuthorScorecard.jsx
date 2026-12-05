@@ -16,6 +16,7 @@ import { CHART_GRID, CHART_AXIS, CHART_REFERENCE, chartTooltipStyle, chartToolti
 const SOURCES = [
   { key: 'MimiVsJames', label: 'Mimi' },
   { key: 'FOMO SOC', label: 'FOMO SOC' },
+  { key: 'TradingAgents', label: 'TradingAgents' },
 ];
 const HZ = { short: '短線', swing: '波段', long: '長線' };
 const ACT = {
@@ -347,7 +348,7 @@ export default function AuthorScorecard() {
       <div className="flex gap-2">
         {SOURCES.map((x) => (
           <Chip key={x.key} active={src === x.key} onClick={() => setSrc(x.key)}>
-            {x.label} <span className="font-normal opacity-70">{rep.sources?.[x.key]?.notes ?? 0} 篇</span>
+            {x.label} <span className="font-normal opacity-70">{rep.sources?.[x.key]?.notes ?? 0} {x.key === 'TradingAgents' ? '次' : '篇'}</span>
           </Chip>
         ))}
       </div>
