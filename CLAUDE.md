@@ -162,6 +162,27 @@ upstream main 已改成 Node 產品，0.7.x 只剩維護，所以是本地 clone
 子行程呼叫上面的 runner；`src/author_recs._ta_rows` 把評等轉成動作（Buy/Overweight→buy、Hold→hold、
 Underweight→reduce、Sell→sell，REVIEW 不收）進帳本。管線階段 `trading_agents` 排在 morning_push 之後，不拖慢晨報。
 
+## 決策反思記憶（TradingAgents 式）
+
+`scripts/decision_lessons.py`：戰情官的決策結算後寫教訓，下次同一檔決策時餵回去（參考 TradingAgents
+`memory/reflection.py`）。決策帳本原本只有統計（勝率、平均超額），這裡補「這一檔上次為什麼錯」。
+
+- war_room 在算完決策帳本後呼叫 `settle_and_reflect`：取帳本 `track_record.rows`（觸發日起 5 交易日、
+  相對同業 ETF 超額），**同一檔＋同一動作＋同一 ISO 週只寫一筆**（戰情官常連續幾天喊同一動作），
+  維持類只收跑輸 ≥4% 的；一次 claude -p（精簡、無工具）最多寫 20 筆，存 `data/agent/lessons/lessons.jsonl`。
+- 簡報「📚 過往決策教訓」：持倉＋未結決策標的的同檔教訓（每檔 2 筆）＋跨檔 |超額| 最大的 3 筆。
+  **只給結算日 ≤ 分析日的教訓**（TradingAgents #1251：補跑歷史日期不能看到當時還不知道的結果）。
+  SOP（`agent/CLAUDE.md` 硬規則 6）要求跟教訓衝突時在 thesis 說明。
+- 盤中經理人證據包（`src/intraday/second_level.render_ticker`）也帶同檔最近 2 筆教訓。
+- 失敗一律略過、不影響戰情官；額度鎖住時跳過，隔天補寫。
+
+```bash
+uv run python scripts/decision_lessons.py --show NVDA,AMD   # 看簡報段落
+uv run python scripts/decision_lessons.py --max 40          # 用最新帳本補寫
+```
+
+作者績效的超額報酬也改為依交易所選基準（`.TW`→^TWII、`.T`→^N225、`.HK`→^HSI，其餘 SPY）。
+
 ## 投資問答（StockChat）
 
 貼在畫面右緣正中的懸浮圓鈕（`components/StockChatDock.jsx`，設計沿用 FlightClaw 的

@@ -414,7 +414,7 @@ def load_prices(tickers: list[str] | None = None, refresh: bool = False) -> Pric
             cached = pickle.loads(PRICE_CACHE.read_bytes())
         except Exception:  # noqa: BLE001
             cached = None
-    want = sorted(set(tickers or []) | {"SPY", "QQQ"})
+    want = sorted(set(tickers or []) | {"SPY", "QQQ"} | set(BENCH_BY_SUFFIX.values()))
     if cached is not None and not refresh:
         have = set(cached["C"].columns) | set(cached.get("missing", []))
         if set(want) <= have:
@@ -472,6 +472,18 @@ def _first_on_or_after(days, d: str):
     return pos if pos < len(days) else None
 
 
+# 依交易所後綴選大盤基準（參考 TradingAgents memory/settlement.resolve_benchmark）：
+# 台股跟 SPY 比，量到的是台美股相對強弱，不是選股能力。各自用本幣報酬比。
+BENCH_BY_SUFFIX = {".TW": "^TWII", ".TWO": "^TWII", ".T": "^N225", ".HK": "^HSI", ".KS": "^KS11"}
+
+
+def bench_for(ticker: str) -> str:
+    for suf, b in BENCH_BY_SUFFIX.items():
+        if ticker.upper().endswith(suf):
+            return b
+    return "SPY"
+
+
 def fixed_horizon(rec, px: Prices) -> dict:
     """方法 A：發文後第一個交易日收盤 → +5/+20/+60 個（該檔的）交易日與至今，相對 SPY。"""
     t = rec.ticker
@@ -481,10 +493,11 @@ def fixed_horizon(rec, px: Prices) -> dict:
     i0 = _first_on_or_after(days, rec.date)
     if i0 is None:
         return {}
-    spy = px.Cf["SPY"]
+    b = bench_for(t)
+    spy = px.Cf[b] if b in px.Cf and px.Cf[b].notna().any() else px.Cf["SPY"]
     s0 = spy.asof(days[i0])
     last = len(c) - 1
-    o = {"p0": float(c[i0]), "d0": days[i0].date().isoformat()}
+    o = {"p0": float(c[i0]), "d0": days[i0].date().isoformat(), "bench": b}
     for k in (5, 20, 60):
         if i0 + k <= last:
             r = c[i0 + k] / c[i0] - 1

@@ -251,6 +251,14 @@ def render_ticker(ticker: str, excess_move: float | None, live_price: float | No
         bits.append(f"PE 中位合理價 ${v['fair_value']}（現價相對 {_pct(v['diff_pct'])}）")
     if bits:
         L.append("  - 共識與擁擠：" + "｜".join(bits))
+    try:   # 晨報戰情官對這檔的已結算決策教訓（scripts/decision_lessons.py）
+        from scripts.decision_lessons import lessons_for_ticker
+        past = lessons_for_ticker(ticker, n=2)
+        if past:
+            L.append("  - 你之前對這檔的決策與教訓：")
+            L += [f"    {x}" for x in past]
+    except Exception:  # noqa: BLE001
+        pass
     return L
 
 

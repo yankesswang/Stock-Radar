@@ -471,6 +471,7 @@ def build_briefing(
     risk_lines: list[str] | None = None,
     risk: dict | None = None,
     options_flow_lines: list[str] | None = None,
+    lessons_md: str = "",
 ) -> str:
     """組一份精簡的作戰簡報，讓 claude 當作深挖的起點（不是最終答案）。"""
     now_str = datetime.now(TAIPEI_TZ).strftime("%Y-%m-%d %H:%M 台北時間")
@@ -651,6 +652,11 @@ def build_briefing(
     # ── 決策帳本（未結追蹤 + 決策績效）───────────────────────────────────────────
     if ledger_md:
         L(ledger_md.strip())
+        L()
+
+    # ── 過往決策教訓（TradingAgents 式反思記憶，scripts/decision_lessons.py）──────
+    if lessons_md:
+        L(lessons_md.strip())
         L()
 
     # ── Mimi 近進場區（一行式）──────────────────────────────────────────────────
@@ -896,6 +902,21 @@ def main() -> None:
         ledger_md = render_ledger_md(ledger_data)
         if ledger_md:
             print(f"       決策帳本：{len(ledger_md):,} chars")
+        lessons_md = ""
+        try:
+            from scripts.decision_lessons import settle_and_reflect, lessons_section
+            lr = settle_and_reflect(analysis_date, ledger_data)
+            want = {
+                h.get("ticker", "")
+                for pdata in (portfolio_payload.get("portfolios", {}) or {}).values()
+                for h in pdata.get("holdings", [])
+            } if isinstance(portfolio_payload, dict) else set()
+            want |= {str(r.get("ticker", "")).upper() for r in ((ledger_data or {}).get("open_decisions") or [])}
+            lessons_md = lessons_section(want - {""}, as_of=analysis_date)
+            print(f"       決策教訓：新寫 {lr.get('new', 0)} 筆{('（' + lr['skipped'] + '）') if lr.get('skipped') else ''}"
+                  f"，簡報 {len(lessons_md):,} chars")
+        except Exception as exc:  # noqa: BLE001  教訓是加分項，掛了不能拖垮戰情官
+            print(f"       ⚠️ 決策教訓略過：{exc}")
         exec_state = (ledger_data or {}).get("exec_state") or load_exec_state()
         exec_entries = exec_active_entries(exec_state, analysis_date)
         exec_lines = render_exec_section(exec_entries)
@@ -948,6 +969,7 @@ def main() -> None:
             earnings_events=earnings_events, earnings_error=earnings_error,
             exec_lines=exec_lines, risk_lines=risk_lines, risk=risk,
             options_flow_lines=options_flow_lines,
+            lessons_md=lessons_md,
         )
         print(f"       簡報：{len(briefing):,} chars")
 
