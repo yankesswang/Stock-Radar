@@ -573,6 +573,7 @@ def _evaluate_ticker(ticker, tech, db, mimi_section, days_to_earn, dcf_disc,
         "tier": tier,
         "direction": direction,
         "signal_score": signal_score,
+        "quant_context": tech.get("quant_context"),
         "setups": sorted(buckets.keys(), key=lambda b: -buckets[b]["sub_score"]),
         "bucket_detail": buckets,
         "key_numbers": {

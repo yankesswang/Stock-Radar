@@ -78,6 +78,7 @@ def upsert(scan_date: date | str, opportunities: list[dict]) -> dict:
             "direction": o.get("direction") or "long",
             "conviction": o.get("conviction"),
             "signal_score": o.get("signal_score"),
+            "quant_context": o.get("quant_context"),
             "entry_zone": _entry_zone(o),
             "target": _num(o.get("target")),
             "stop": _num(o.get("stop")),

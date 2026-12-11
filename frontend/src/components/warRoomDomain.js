@@ -3,6 +3,14 @@ import { C as OPS, mixColor } from './opsTheme';
 
 export const C = { ...OPS, news: OPS.accent };
 
+export function quantContextLabel(context) {
+  if (context?.status !== 'ok' || context.role !== 'descriptive_only') return null;
+  const momentum = context.factors?.momentum_63;
+  const volatility = context.factors?.annualized_volatility_63;
+  if (!Number.isFinite(momentum) || !Number.isFinite(volatility) || volatility < 0) return null;
+  return `63日動能 ${momentum >= 0 ? '+' : ''}${(momentum * 100).toFixed(1)}% · 年化波動 ${(volatility * 100).toFixed(1)}%`;
+}
+
 export const REGIME = {
   risk_on: { label: '風險偏好', color: C.long, Icon: ShieldCheck },
   risk_off: { label: '避險', color: C.short, Icon: ShieldAlert },

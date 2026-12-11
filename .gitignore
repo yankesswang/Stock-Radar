@@ -101,3 +101,4 @@ data/finance-digest/
 
 # 發現層 universe 快取（可重建，7 天過期自己重抓）
 data/universe/
+data/research/

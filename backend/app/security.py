@@ -9,6 +9,13 @@ from collections.abc import Mapping
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
+# Writes that only pull from the owner's configured source (no caller-supplied
+# data) and keep a backup — harmless if a stranger triggers them, so they work
+# through the tunnel without the admin token.
+TOKENLESS_WRITES = frozenset({
+    ("POST", "/api/portfolio/csv/sync"),   # Google Sheet → portfolio.csv (backed up)
+})
+
 
 def _is_loopback(host: str | None) -> bool:
     if not host:
@@ -42,6 +49,8 @@ def mutation_is_authorized(
 ) -> bool:
     """Allow reads; require loopback or the configured token for API writes."""
     if method.upper() in SAFE_METHODS or not path.startswith("/api/"):
+        return True
+    if (method.upper(), path.rstrip("/")) in TOKENLESS_WRITES:
         return True
     # Loopback stays trusted even with a token configured: local schedulers and
     # scripts call the API directly. Tunnelled traffic is not loopback because

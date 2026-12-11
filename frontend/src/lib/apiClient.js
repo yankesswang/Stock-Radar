@@ -67,6 +67,9 @@ apiClient.interceptors.response.use(
       && data?.error?.code === 'mutation_forbidden'
       && config
       && !config._tokenRetried
+      // Background writes (auto-scrape etc.) must never pop a prompt on page
+      // load; they still send a stored token, they just don't ask for one.
+      && !config.noTokenPrompt
     ) {
       const sent = config.headers?.get?.('X-API-Key') || null
       const token = await obtainToken(sent)

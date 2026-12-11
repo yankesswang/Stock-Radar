@@ -341,7 +341,7 @@ _YAHOO_RANGE_BY_PERIOD = {
 }
 
 
-def _fetch_yahoo_chart_df(ticker: str, period: str, interval: str) -> pd.DataFrame:
+def _fetch_yahoo_chart_df(ticker: str, period: str, interval: str, *, adjusted: bool = False) -> pd.DataFrame:
     response = requests.get(
         f"https://query1.finance.yahoo.com/v8/finance/chart/{quote(ticker.upper(), safe='')}",
         params={
@@ -368,6 +368,18 @@ def _fetch_yahoo_chart_df(ticker: str, period: str, interval: str) -> pd.DataFra
         "Close": quote_data.get("close") or [],
         "Volume": quote_data.get("volume") or [],
     }, index=pd.to_datetime(timestamps, unit="s", utc=True))
+    if adjusted:
+        adjusted_values = (((result.get("indicators") or {}).get("adjclose") or [{}])[0]).get("adjclose")
+        if adjusted_values is None or len(adjusted_values) != len(df):
+            raise ValueError("Adjusted daily prices unavailable")
+        ratio = pd.Series(adjusted_values, index=df.index, dtype=float) / df["Close"]
+        available = df[["Open", "High", "Low", "Close"]].notna().all(axis=1)
+        df, ratio = df.loc[available].copy(), ratio.loc[available]
+        if not np.isfinite(ratio).all() or (ratio <= 0).any():
+            raise ValueError("Invalid adjusted-price factors")
+        for column in ("Open", "High", "Low", "Close"):
+            df[column] = df[column] * ratio
+        df.attrs["price_adjustment"] = "adjclose_ratio"
     return df.dropna(subset=["Open", "High", "Low", "Close"])
 
 

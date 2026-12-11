@@ -48,6 +48,42 @@ Scraped outputs are local runtime data and are intentionally excluded from Git.
 | `uv run python scripts/export_mimi_json.py` | Export the local Mimi strategy source. |
 | `uv run python scripts/sync_vault_notes.py` | Synchronize local research notes. |
 
+## Offline Qlib pilot
+
+For the complete matrix across the tracked equity universe, see
+[`docs/QUANT_RESEARCH.md`](../docs/QUANT_RESEARCH.md). The small pilot below is
+preserved as the original baseline.
+
+Run from the repository root (isolated PEP 723 environment; application dependencies
+and scheduled scanning are unchanged):
+
+```bash
+uv run --script experiments/qlib_pilot/pilot.py
+uv run --no-project --python 3.12 --with pyqlib==0.9.7 --with pytest==9.0.2 python -m pytest experiments/qlib_pilot/test_pilot.py
+```
+
+The pilot freezes 50 handpicked surviving US stocks and compares top-10 63-day
+momentum, official Qlib Alpha158 expressions excluding VWAP (157 features) with
+LightGBM, an equal-weight eligible universe, a SPY five-day rolling sleeve and
+a SPY buy-and-hold reference. Data begins in 2015;
+annual expanding-window tests begin in 2022, with six preceding months for early
+stopping. Labels cross segment boundaries only when the outcome is known before
+the next segment; training and validation tails are purged. Predictions use
+information through signal-day close, enter next open, and hold five sessions.
+Rebalances do not overlap. Every sleeve pays 10 bps each side per rebalance,
+assuming full liquidation and re-entry even for retained names; SPY buy-and-hold
+pays only its initial entry and final exit. Model settings
+are fixed; test years are not used for tuning. Drawdown is measured only at
+rebalance boundaries. This is not a reconstruction of the full live scanner:
+historical valuation, forecasts and Mimi inputs are unavailable.
+
+Outputs under ignored `data/research/` include configuration, installed package
+versions, input CSV hashes, Qlib provider files, annual models, out-of-sample
+predictions, selections, returns, and `results.json`. Raw downloads are cached
+by requested date range. Today's fixed universe and retrospectively adjusted
+Yahoo data carry selection/survivorship and data-vintage biases; this pilot
+cannot establish production alpha. Re-runs are separate timestamped artifacts.
+
 ## Diagnostics
 
 `check_earnings_page.py`, `check_quarterly.py`, and

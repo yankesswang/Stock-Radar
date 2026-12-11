@@ -51,6 +51,7 @@ import {
   MARKET_SCOPE,
   normAction,
   normPortfolio,
+  quantContextLabel,
   OPP_ACTION_FILTERS,
   OTHER,
   PORTFOLIO_LS_KEY,
@@ -1481,7 +1482,7 @@ function OpportunityFilters({ counts, total, filters }) {
 }
 
 // ── Opportunity card ──────────────────────────────────────────────────────────
-function OpportunityCard({ o, onSelect, hasMimi = false, onMimi, newsCount = 0, onNews }) {
+export function OpportunityCard({ o, onSelect, hasMimi = false, onMimi, newsCount = 0, onNews }) {
   const setups = o.setup_types && o.setup_types.length ? o.setup_types : (o.setup ? [o.setup] : []);
   const isShort = o.direction === 'short';
   const DirIcon = isShort ? ArrowDownRight : ArrowUpRight;
@@ -1491,6 +1492,7 @@ function OpportunityCard({ o, onSelect, hasMimi = false, onMimi, newsCount = 0, 
   const conv = typeof o.conviction === 'number' ? Math.max(0, Math.min(1, o.conviction)) : null;
   const rr = typeof o.rr === 'number' ? o.rr : null;
   const zone = Array.isArray(o.entry_zone) ? o.entry_zone : null;
+  const quantLabel = quantContextLabel(o.quant_context);
   return (
     <div
       role="button"
@@ -1552,6 +1554,13 @@ function OpportunityCard({ o, onSelect, hasMimi = false, onMimi, newsCount = 0, 
           )}
         </div>
       </div>
+
+      {quantLabel && (
+        <div className="mt-2 text-[11px] leading-relaxed" style={{ color: C.muted }}
+          title={`完成日線 ${o.quant_context.as_of}；描述性價量背景，不代表勝率或買賣指令`}>
+          {quantLabel}<span className="ml-2">{o.quant_context.as_of}</span>
+        </div>
+      )}
 
       {/* setup badges */}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">

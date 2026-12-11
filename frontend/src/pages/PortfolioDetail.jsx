@@ -81,7 +81,7 @@ export default function PortfolioDetail() {
     };
 
     for (const ticker of toScrape) {
-      axios.post('/api/scrape', { ticker, group: '其他' })
+      axios.post('/api/scrape', { ticker, group: '其他' }, { noTokenPrompt: true })
         .then(({ data: job }) => {
           const poll = setInterval(async () => {
             try {

@@ -1,0 +1,63 @@
+{
+  "version": 3,
+  "purpose": "Actual RD-Agent factor and model evolution on the available local hardware",
+  "framework": "rdagent==1.0.0",
+  "qlib": "pyqlib==0.9.7",
+  "qlib_source": "Official v0.9.7 ref da920b7f954f48ab1bb64117c976710de198373e, built for Linux aarch64",
+  "chat_model": "qwen2.5-coder:3b",
+  "embedding_model": "nomic-embed-text",
+  "backend": "local Ollama through a loopback-only SSH tunnel",
+  "data": "Frozen original 50-stock US pilot universe; adjusted OHLCV and actual adjclose/close factor",
+  "base_features": "Official RD-Agent ALPHA20; no VWAP approximation",
+  "training": [
+    "2015-01-01",
+    "2020-12-22"
+  ],
+  "validation": [
+    "2021-01-04",
+    "2021-12-22"
+  ],
+  "research_feedback_backtest": [
+    "2022-01-03",
+    "2023-12-20"
+  ],
+  "held_out_from_agent": [
+    "2024-01-01",
+    "2026-12-04"
+  ],
+  "label": "Ref($open,-6)/Ref($open,-1)-1",
+  "workflows": [
+    "factor",
+    "model"
+  ],
+  "complete_evolution_loops_per_workflow": 1,
+  "coder_repair_loops": 3,
+  "max_chat_calls_per_workflow": 60,
+  "max_neural_training_epochs": 10,
+  "seed": 42,
+  "resource_limits": {
+    "vm_cpus": 2,
+    "vm_memory_gib": 2,
+    "container_memory": "1800m"
+  },
+  "isolation": "Framework and all generated code execute inside the CPU container; only public input data and experiment output directories mounted. No host home, credentials or Docker socket mounts.",
+  "market_adaptation": "US region, SPY benchmark, TopkDropout 10 stocks/2 drops, next-session open execution, 10bps each side, no CN daily price limits",
+  "promotion": "No automatic production ranking adoption. A generated factor/model must pass causal replay and separate held-out evaluation; existing point-in-time and statistical gates still apply.",
+  "limitations": [
+    "Small local language model is not equivalent to upstream GPT-4/o-series configurations",
+    "Current surviving-stock universe is retrospectively selected",
+    "A bounded workflow failure is an operational result, not proof that the framework cannot work with a stronger model"
+  ],
+  "revision": "After recorded initial and concise-output trials: local server explicitly reported prediction aborted, token repeat limit reached. Add bounded reproducible anti-repetition sampling; unchanged market data, splits, training limits and promotion gate.",
+  "controls": [
+    "Official ALPHA20/LightGBM through the same RD-Agent Qlib workspace; not an agent-generated candidate"
+  ],
+  "output_policy": "JSON prose fields under 100 words; preserve requested dataframe indexes and HDF format; full code strings allowed.",
+  "decoding": {
+    "temperature": 0.2,
+    "repeat_penalty": 1.15,
+    "repeat_last_n": 256,
+    "seed_sequence": "42 + completed successful/failed request count",
+    "max_output_tokens": 4096
+  }
+}

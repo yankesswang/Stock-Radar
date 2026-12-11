@@ -30,6 +30,20 @@ VALID_SETUPS = {
 }
 
 
+@router.get("/quant-context/{ticker}")
+def quant_context(ticker: str):
+    """Completed daily-bar context for one stock; no model or ranking mutation."""
+    symbol = ticker.upper()
+    if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", symbol):
+        raise HTTPException(status_code=422, detail="Invalid equity ticker")
+    from .portfolio import _fetch_technicals
+
+    technicals = _fetch_technicals(symbol)
+    if not technicals:
+        raise HTTPException(status_code=503, detail="Daily market data unavailable")
+    return {"ticker": symbol, **(technicals.get("quant_context") or {"status": "unavailable"})}
+
+
 # ── 強弱榜 / 機會追蹤表 ────────────────────────────────────────────────────────
 
 @router.get("/strength")

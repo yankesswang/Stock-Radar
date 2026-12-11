@@ -10,6 +10,7 @@
 
 - [`indicators.md`](indicators.md) — technical indicator definitions.
 - [`support_resistance.md`](support_resistance.md) — support and resistance methodology.
+- [`QUANT_RESEARCH.md`](QUANT_RESEARCH.md) — Qlib experiment matrix, promotion gates and descriptive factor context.
 - [`../scripts/earnings/README.md`](../scripts/earnings/README.md) — earnings intelligence workflow.
 
 ## Project operations

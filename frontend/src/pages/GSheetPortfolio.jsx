@@ -315,7 +315,7 @@ export default function GSheetPortfolio() {
     };
 
     for (const ticker of toScrape) {
-      axios.post('/api/scrape', { ticker, group: '其他' })
+      axios.post('/api/scrape', { ticker, group: '其他' }, { noTokenPrompt: true })
         .then(({ data: job }) => {
           const poll = setInterval(async () => {
             try {
@@ -362,8 +362,29 @@ export default function GSheetPortfolio() {
       return;
     }
     setSyncing(true);
-    axios.post('/api/portfolio/csv/sync')
-      .then(() => loadData({ force: true }))
+    setError(null);
+    // Preview first: the app's edits are not written back to the sheet, so a
+    // blind sync would silently drop holdings edited here.
+    axios.get('/api/portfolio/csv/sync/preview')
+      .then(({ data: d }) => {
+        const tag = r => `${r.portfolio}/${r.account} ${r.ticker}`;
+        const num = v => Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 });
+        const lines = [
+          ...d.removed.map(r => `－ ${tag(r)}  (${num(r.shares)} @ ${num(r.avg_cost)})`),
+          ...d.added.map(r => `＋ ${tag(r)}  (${num(r.shares)} @ ${num(r.avg_cost)})`),
+          ...d.changed.map(r => `～ ${tag(r)}  ${num(r.old_shares)}@${num(r.old_avg_cost)} → ${num(r.new_shares)}@${num(r.new_avg_cost)}`),
+        ];
+        if (!lines.length) {
+          window.alert('Google Sheet 與本地持倉一致，不需同步。');
+          return;
+        }
+        const shown = lines.slice(0, 25).join('\n') + (lines.length > 25 ? `\n…還有 ${lines.length - 25} 筆` : '');
+        const msg = `用 Google Sheet 更新本地持倉（舊檔會自動備份）：\n` +
+          `刪除 ${d.removed.length}・新增 ${d.added.length}・變更 ${d.changed.length}\n\n${shown}\n\n` +
+          '確定要同步？';
+        if (!window.confirm(msg)) return;
+        return axios.post('/api/portfolio/csv/sync').then(() => loadData({ force: true }));
+      })
       .catch(e => setError(e?.response?.data?.detail || 'Sync failed'))
       .finally(() => setSyncing(false));
   };

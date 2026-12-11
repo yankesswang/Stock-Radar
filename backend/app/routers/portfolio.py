@@ -7,7 +7,7 @@ Also provides GET /portfolio/gsheet which reads holdings directly from
 a public Google Sheet (CSV export) and enriches with DB valuation data.
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import io
 import json
 import re
@@ -49,6 +49,7 @@ except ModuleNotFoundError:
     from src.config import STOCK_LIST
 # src 上了 sys.path 之後才 import —— 放在上面那個 try 之前的話，冷啟動會 ImportError
 from src.quotes import get_quotes as _get_quotes  # noqa: E402
+from src.analysis.quant_factors import daily_snapshot  # noqa: E402
 
 router = APIRouter()
 
@@ -153,12 +154,13 @@ def _fetch_technicals(ticker: str) -> dict | None:
         hist = pd.DataFrame()
         try:
             # Chart API 比 yfinance history 穩定且快；批次持倉分析時也較不容易撞 crumb 429。
-            hist = _fetch_yahoo_chart_df(ticker, "1y", "1d")
+            hist = _fetch_yahoo_chart_df(ticker, "1y", "1d", adjusted=True)
         except Exception:
             pass
         if hist.empty:
             try:
                 hist = yf.Ticker(ticker.upper()).history(period="1y", auto_adjust=True)
+                hist.attrs["price_adjustment"] = "adjclose_ratio"
             except Exception:
                 pass
         if hist.empty or len(hist) < 15:
@@ -339,6 +341,7 @@ def _fetch_technicals(ticker: str) -> dict | None:
             "near_resistance":    near_resistance[:2],
             "breakouts":          breakouts[:2],
             "breakdowns":         breakdowns[:2],
+            "quant_context":      daily_snapshot(hist, source="yahoo_adjusted_daily"),
         }
     except Exception:
         return None
@@ -1074,19 +1077,62 @@ def _persist_csv(df: pd.DataFrame) -> None:
     _write_csv(df)
 
 
-def _sync_from_sheets() -> pd.DataFrame:
-    """Fetch fresh data from Google Sheets and overwrite local portfolio.csv."""
+def _fetch_sheets_df() -> pd.DataFrame:
+    """Fetch + parse both Google Sheets (no local write)."""
     if not settings.GSHEET_ID:
         raise ValueError("GSHEET_ID is not set in backend/.env")
-    main_url = f"https://docs.google.com/spreadsheets/d/{settings.GSHEET_ID}/export?format=csv&gid=0"
-    rows = _parse_main_sheet(_fetch_raw(main_url))
+
+    def _get(sheet_id: str) -> bytes:
+        raw = _fetch_raw(f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv&gid=0")
+        # Sheet no longer public → Google returns an HTML login page, not CSV.
+        if raw.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
+            raise ValueError(f"Sheet {sheet_id[:8]}… returned HTML (not shared publicly?)")
+        return raw
+
+    rows = _parse_main_sheet(_get(settings.GSHEET_ID))
+    if not rows:
+        raise ValueError("Main sheet parsed to 0 holdings — refusing to overwrite local CSV")
+    for r in rows:
+        r["portfolio"] = "Main"
     if settings.GSHEET_MOM_ID:
-        mom_url = f"https://docs.google.com/spreadsheets/d/{settings.GSHEET_MOM_ID}/export?format=csv&gid=0"
-        mom_rows = _parse_main_sheet(_fetch_raw(mom_url))
+        mom_rows = _parse_main_sheet(_get(settings.GSHEET_MOM_ID))
         for r in mom_rows:
             r["portfolio"] = "Mom"
         rows += mom_rows
-    df = pd.DataFrame(rows)
+    return pd.DataFrame(rows)
+
+
+def _diff_holdings(old: pd.DataFrame, new: pd.DataFrame) -> dict:
+    """Row-level diff keyed by (portfolio, account, ticker)."""
+    def _index(df: pd.DataFrame) -> dict:
+        out = {}
+        for r in df.to_dict("records"):
+            key = (str(r["portfolio"]), str(r["account"]), str(r["ticker"]))
+            out[key] = (float(r["shares"]), float(r["avg_cost"]))
+        return out
+
+    o, n = _index(old), _index(new)
+    fmt = lambda k: {"portfolio": k[0], "account": k[1], "ticker": k[2]}
+    removed = [{**fmt(k), "shares": o[k][0], "avg_cost": o[k][1]} for k in o if k not in n]
+    added   = [{**fmt(k), "shares": n[k][0], "avg_cost": n[k][1]} for k in n if k not in o]
+    changed = [
+        {**fmt(k), "old_shares": o[k][0], "new_shares": n[k][0],
+         "old_avg_cost": o[k][1], "new_avg_cost": n[k][1]}
+        for k in n if k in o
+        and (abs(o[k][0] - n[k][0]) > 1e-6 or abs(o[k][1] - n[k][1]) > 1e-6)
+    ]
+    return {"added": added, "removed": removed, "changed": changed}
+
+
+def _sync_from_sheets() -> pd.DataFrame:
+    """Fetch fresh data from Google Sheets and overwrite local portfolio.csv
+    (the previous file is kept as a timestamped backup)."""
+    df = _fetch_sheets_df()
+    if _CSV_PATH.exists():
+        import shutil
+        backup_dir = _CSV_PATH.parent / "portfolio_backups"
+        backup_dir.mkdir(exist_ok=True)
+        shutil.copy2(_CSV_PATH, backup_dir / f"portfolio.{datetime.now():%Y%m%d-%H%M%S}.csv")
     _write_csv(df)
     return df
 
@@ -2181,6 +2227,22 @@ def delete_deposit(portfolio: str = Query(...), date: str = Query(...), amount: 
     data[portfolio] = new_entries
     _write_deposits(data)
     return {"portfolio": portfolio, "deposits": data[portfolio]}
+
+
+@router.get("/csv/sync/preview")
+def preview_csv_sync():
+    """Diff Google Sheets vs local portfolio.csv without writing anything.
+
+    GET on purpose: read-only, so it passes the write guard without an admin
+    token. The UI previews first because in-app edits are NOT written back to
+    the sheet (unless GSHEET_WRITEBACK_ENABLED), so a blind sync drops them.
+    """
+    try:
+        new_df = _fetch_sheets_df()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Sync preview failed: {exc}")
+    old_df = pd.read_csv(_CSV_PATH) if _CSV_PATH.exists() else new_df.iloc[0:0]
+    return {"rows": len(new_df), **_diff_holdings(old_df, new_df)}
 
 
 @router.post("/csv/sync")

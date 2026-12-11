@@ -256,6 +256,7 @@ def build_briefing(scan_date: date, prescreen_result: dict, regime: dict, backen
     L("> 欄位：# ticker（公司）｜setup｜signal_score｜方向｜關鍵量化訊號｜是否持有")
     L("> 🔍未研究 = 發現層（全市場自動撈進來、過了市值/成交額/分析師門檻）而不是我的名單，")
     L(">   對這種標的盡調要更嚴：先確認它到底在做什麼生意、為什麼現在會出現這個訊號。")
+    L("> 價量背景為已完成日線的描述性數據；動能與年化波動不是勝率，不可單憑此改寫交易動作。")
     L()
     for i, o in enumerate(opps, 1):
         kn = o.get("key_numbers", {})
@@ -278,10 +279,17 @@ def build_briefing(scan_date: date, prescreen_result: dict, regime: dict, backen
         mimi_str = f"｜Mimi進場 {mimi[:24]}" if mimi else ""
         n_news = digest_counts.get(str(o.get("ticker", "")).upper(), 0)
         news_str = f"｜📰 有近期新聞({n_news})" if n_news else ""
+        quant = o.get("quant_context") or {}
+        factors = quant.get("factors") or {}
+        quant_str = ""
+        if quant.get("status") == "ok":
+            momentum, vol = factors.get("momentum_63"), factors.get("annualized_volatility_63")
+            if momentum is not None and vol is not None:
+                quant_str = f"｜63日動能 {momentum:+.1%}／年化波動 {vol:.1%}（{quant['as_of']}）"
         # 🆕 已經是 tracker 的「首次入圍」，這裡用 🔍 才不會兩個意思撞在一起
         new_str = "🔍未研究 " if o.get("tier") == "discovery" else ""
         L(f"{i}. {new_str}{o['ticker']}（{o.get('company') or '—'}）｜{setups}｜"
-          f"score {o['signal_score']:.2f}｜{o.get('direction')}｜{p_str} {rsi_str}{earn_str}{mimi_str}{held}{news_str}")
+          f"score {o['signal_score']:.2f}｜{o.get('direction')}｜{p_str} {rsi_str}{earn_str}{mimi_str}{held}{news_str}{quant_str}")
         if ev:
             L(f"   └ 訊號：{ev}")
     L()
@@ -544,6 +552,10 @@ def main() -> None:
     for o in record.get("opportunities", []):
         if isinstance(o, dict):
             o["tier"] = tier_map.get(str(o.get("ticker", "")).upper(), "curated")
+            # Provenance and factor values come from Python, never LLM copying.
+            source = next((p for p in prescreen_result.get("opportunities", [])
+                           if str(p.get("ticker", "")).upper() == str(o.get("ticker", "")).upper()), {})
+            o["quant_context"] = source.get("quant_context")
 
     new_tickers = annotate_new_opportunities(scan_date, record)
     if new_tickers:

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "scope": "Qlib and RD-Agent feasibility, offline factor/model comparison, and evidence-gated stock-radar integration",
+  "data_start": "2015-01-01",
+  "data_end_exclusive": "2026-12-06",
+  "universe": "All current STOCK_LIST equities, excluding ETF bucket; frozen before suite results",
+  "horizons": [5, 20, 60],
+  "top_k": [5, 10, 20],
+  "cost_bps_per_side": [5, 10, 25, 50],
+  "models": ["lgbm_raw", "lgbm_rank", "ridge_rank"],
+  "seeds": [7, 42, 2026],
+  "factor_baselines": ["momentum_21", "momentum_63", "momentum_252_skip21", "risk_adjusted_momentum", "low_volatility", "reversal_5", "trend_low_vol_blend"],
+  "controls": ["equal_weight", "SPY_roll", "SPY_buy_hold"],
+  "ensembles": ["half_model_half_momentum"],
+  "first_test_year": 2020,
+  "validation_months": 6,
+  "execution": "Signal at close T, next session open entry, exit open T+1+horizon; common SPY calendar; no overlapping positions",
+  "missing_data": "Eligibility based on signal-time features/liquidity only; missing selected execution price aborts evaluation and is reported, never replaces pick using future availability",
+  "history_minimum_sessions": 253,
+  "liquidity_minimum_dollar_volume": 5000000,
+  "comparisons": "All variants reported; no test-result-based tuning. Paired moving-block bootstrap with family-wise Bonferroni intervals for model-vs-momentum comparisons",
+  "ranking_promotion_gate": {
+    "positive_familywise_lower_confidence_bound": true,
+    "positive_year_fraction_minimum": 0.7,
+    "maximum_drawdown_no_worse_than_momentum": true,
+    "positive_at_25bps": true,
+    "replication_outside_original_50": true,
+    "point_in_time_universe_required": true
+  },
+  "integration": "Only proven ranking improvements can change ordering. Validated descriptive factor context, provenance and reproducible research are useful independently of alpha; clearly separate research scores from probabilities/actions.",
+  "rd_agent": "Check actual Linux, Docker, available model and embedding configuration; run bounded factor/model research if supported. Record unresolved prerequisites without claiming a successful run.",
+  "known_limitations": [
+    "Current curated universe has survivorship/selection bias; broader coverage does not fix this",
+    "Yahoo data downloaded today is retrospectively adjusted, not a point-in-time vintage",
+    "2022-2026 pilot performance on 50 stocks is already known",
+    "Historical valuation, earnings forecasts and Mimi zones are not available for full scanner replay",
+    "No authentic daily VWAP, so Qlib feature set has 157 features"
+  ]
+}
