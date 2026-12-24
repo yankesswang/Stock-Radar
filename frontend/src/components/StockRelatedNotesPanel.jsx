@@ -34,7 +34,7 @@ export default function StockRelatedNotesPanel({ ticker }) {
         setState({ loading: true, digest: [], podcast: [], video: [], videoLevels: null });
         const upper = ticker.toUpperCase();
         Promise.allSettled([
-            axios.get(`/api/finance-digest/by-ticker?tickers=${encodeURIComponent(upper)}&days=365`),
+            axios.get(`/api/finance-digest/by-ticker?tickers=${encodeURIComponent(upper)}&days=3650&include_vault=true`),
             axios.get(`/api/podcast-notes/stocks/${encodeURIComponent(upper)}`),
             axios.get(`/api/video-notes/stocks/${encodeURIComponent(upper)}`),
         ]).then(([digRes, podRes, vidRes]) => {
@@ -51,12 +51,14 @@ export default function StockRelatedNotesPanel({ ticker }) {
     const rows = useMemo(() => {
         const list = [
             ...state.digest.map((n, i) => ({
-                key: `digest:${n.date}:${n.url || n.title}:${i}`,
+                key: n.vault_id ? `digest:vault:${n.vault_id}` : `digest:${n.date}:${n.url || n.title}:${i}`,
                 kind: 'digest',
                 date: n.date || '',
                 source: sourceOf(n),
                 title: n.title || '未命名筆記',
-                href: `/finance-digest?date=${encodeURIComponent(n.date)}&note=${encodeURIComponent(slugOf(n))}`,
+                href: n.vault_id
+                    ? `/finance-digest?vault=${encodeURIComponent(n.vault_id)}`
+                    : `/finance-digest?date=${encodeURIComponent(n.date)}&note=${encodeURIComponent(slugOf(n))}`,
                 summary: parseDigest(`## TL;DR\n${n.tldr || ''}`).tldr.lead.replace(/\*\*/g, ''),
                 badge: n.sector || null,
             })),

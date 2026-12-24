@@ -40,14 +40,19 @@ function Library() {
     const [items, setItems] = useState(null);
     const [failed, setFailed] = useState(false);
     useEffect(() => {
-        axios.get(`${API}/recent?days=365&include_unnoted=true`).then(r => setItems(r.data.items || [])).catch(() => setFailed(true));
+        axios.get(`${API}/recent?days=3650&include_unnoted=true`).then(r => setItems(r.data.items || [])).catch(() => setFailed(true));
     }, []);
     const rows = useMemo(() => (items || []).map(n => {
         const source = sourceOf(n);
         const unnoted = n.has_note === false && Boolean(n.url);
+        const href = unnoted
+            ? n.url
+            : n.vault_id
+                ? `/finance-digest?vault=${encodeURIComponent(n.vault_id)}`
+                : `/finance-digest?date=${n.date}&note=${encodeURIComponent(slugOf(n))}`;
         return {
-            key: `${n.date}:${n.url || n.title}`,
-            href: unnoted ? n.url : `/finance-digest?date=${n.date}&note=${encodeURIComponent(slugOf(n))}`,
+            key: n.vault_id ? `vault:${n.vault_id}` : `${n.date}:${n.url || n.title}`,
+            href,
             external: unnoted,
             hasNote: n.has_note !== false,
             title: n.title,
@@ -121,13 +126,27 @@ function OneNote({ date, slug }) {
     return state.failed || state.items ? <Message alert>找不到這篇筆記。</Message> : <Message>載入中…</Message>;
 }
 
+function OneVaultNote({ vaultId }) {
+    const [state, setState] = useState({});
+    useEffect(() => {
+        let stale = false;
+        axios.get(`${API}/vault/${encodeURIComponent(vaultId)}`).then(r => { if (!stale) setState({ item: r.data }); })
+            .catch(() => { if (!stale) setState({ failed: true }); });
+        return () => { stale = true; };
+    }, [vaultId]);
+    if (state.item) return <DigestNote item={state.item} date={state.item.date || ''} />;
+    return state.failed ? <Message alert>找不到這篇筆記。</Message> : <Message>載入中…</Message>;
+}
+
 export default function FinanceNotes() {
     const query = new URLSearchParams(useSearch() || '');
+    const vaultId = query.get('vault');
     const date = query.get('date');
     const slug = query.get('note');
     return (
         <div className="container py-6 lg:py-8">
-            {date ? <OneNote key={`${date}:${slug}`} date={date} slug={slug} /> : <Library />}
+            {vaultId ? <OneVaultNote key={vaultId} vaultId={vaultId} />
+                : date ? <OneNote key={`${date}:${slug}`} date={date} slug={slug} /> : <Library />}
         </div>
     );
 }

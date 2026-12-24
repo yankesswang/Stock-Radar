@@ -80,9 +80,21 @@ export function LibraryHead({ title, count, unit = '篇', children }) {
     );
 }
 
+function monthKey(date) {
+    const s = String(date || '').trim();
+    return /^\d{4}-\d{2}/.test(s) ? s.slice(0, 7) : 'undated';
+}
+
+function monthLabel(key) {
+    if (key === 'undated') return '未標日期';
+    const [y, m] = key.split('-');
+    return `${y} 年 ${Number(m)} 月`;
+}
+
 export default function NoteLibrary({ rows, groupLabel, placeholder }) {
     const [query, setQuery] = useState('');
     const [group, setGroup] = useState('');
+    const [month, setMonth] = useState('');
     const [noteFilter, setNoteFilter] = useState('all');
     const [limit, setLimit] = useState(PAGE);
     const hasUnnoted = useMemo(() => rows.some(r => r.hasNote === false), [rows]);
@@ -93,20 +105,56 @@ export default function NoteLibrary({ rows, groupLabel, placeholder }) {
         return [...count].sort((a, b) => b[1] - a[1]);
     }, [rows]);
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const found = rows.filter(r => (!group || r.group === group)
+    const baseFound = useMemo(() => rows.filter(r => (!group || r.group === group)
         && (noteFilter === 'all' || (noteFilter === 'noted' ? r.hasNote !== false : r.hasNote === false))
-        && words.every(w => `${r.title} ${r.summary} ${r.group} ${r.topic} ${(r.tickers || []).join(' ')}`.toLowerCase().includes(w)));
+        && words.every(w => `${r.title} ${r.summary} ${r.group} ${r.topic} ${(r.tickers || []).join(' ')}`.toLowerCase().includes(w))), [rows, group, noteFilter, query]);
+    const months = useMemo(() => {
+        const count = new Map();
+        baseFound.forEach(r => {
+            const k = monthKey(r.date);
+            count.set(k, (count.get(k) || 0) + 1);
+        });
+        return [...count].sort((a, b) => (a[0] === 'undated' ? 1 : b[0] === 'undated' ? -1 : b[0].localeCompare(a[0])));
+    }, [baseFound]);
+    const found = useMemo(() => (month ? baseFound.filter(r => monthKey(r.date) === month) : baseFound), [baseFound, month]);
+    const visible = found.slice(0, limit);
+    const sections = useMemo(() => {
+        const map = new Map();
+        for (const r of visible) {
+            const k = monthKey(r.date);
+            if (!map.has(k)) map.set(k, []);
+            map.get(k).push(r);
+        }
+        return [...map];
+    }, [visible]);
 
     return (
-        <div className="library-results space-y-4">
+        <div className="library-results space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="relative block w-full max-w-md flex-1">
-                    <span className="sr-only">搜尋筆記</span>
-                    <Search size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-muted)]" />
-                    <input type="search" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE); }} placeholder={placeholder}
-                        style={{ paddingLeft: '2.5rem' }}
-                        className="min-h-[2.75rem] w-full rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] pr-3 text-[15px] text-[var(--color-ink)]" />
-                </label>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+                    <label className="relative block w-full max-w-md flex-1">
+                        <span className="sr-only">搜尋筆記</span>
+                        <Search size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-muted)]" />
+                        <input type="search" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE); }} placeholder={placeholder}
+                            style={{ paddingLeft: '2.5rem' }}
+                            className="min-h-[2.75rem] w-full rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] pr-3 text-[15px] text-[var(--color-ink)]" />
+                    </label>
+                    {months.length > 1 && (
+                        <label className="flex items-center gap-1.5 text-sm text-[var(--color-muted)]">
+                            <span className="sr-only">依月份篩選</span>
+                            <select
+                                value={month}
+                                onChange={e => { setMonth(e.target.value); setLimit(PAGE); }}
+                                className="min-h-[2.75rem] rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-ink)]"
+                            >
+                                <option value="">所有月份（{baseFound.length}）</option>
+                                {months.map(([k, n]) => (
+                                    <option key={k} value={k}>{monthLabel(k)} · {n} 篇</option>
+                                ))}
+                            </select>
+                        </label>
+                    )}
+                </div>
                 {hasUnnoted && (
                     <Segmented
                         label="筆記狀態"
@@ -122,12 +170,24 @@ export default function NoteLibrary({ rows, groupLabel, placeholder }) {
             </div>
             <div role="group" aria-label={groupLabel} className="flex gap-2 overflow-x-auto pb-1">
                 {[['', rows.length], ...groups].map(([name, n]) => (
-                    <button key={name} type="button" aria-pressed={group === name} onClick={() => { setGroup(name); setLimit(PAGE); }} className={chip(group === name)}>
+                    <button key={name} type="button" aria-pressed={group === name} onClick={() => { setGroup(name); setMonth(''); setLimit(PAGE); }} className={chip(group === name)}>
                         {name || `全部${groupLabel}`}<span className="tabular-nums text-[var(--color-muted)]">{n}</span>
                     </button>
                 ))}
             </div>
-            <NoteGrid rows={found.slice(0, limit)} />
+            {sections.length > 0 && (
+                <div className="space-y-7">
+                    {sections.map(([key, list]) => (
+                        <section key={key} aria-label={monthLabel(key)} className="space-y-3">
+                            <h2 className="flex items-baseline gap-2 border-b border-[var(--color-rule)] pb-2 text-base font-bold text-[var(--color-ink)]">
+                                <span>{monthLabel(key)}</span>
+                                <span className="font-mono text-xs font-normal text-[var(--color-muted)]">{list.length} 篇</span>
+                            </h2>
+                            <NoteGrid rows={list} />
+                        </section>
+                    ))}
+                </div>
+            )}
             {!found.length && <p role="status" className="py-12 text-center text-[var(--color-muted)]">找不到符合的筆記，換個關鍵字或分類試試。</p>}
             {found.length > limit && (
                 <button type="button" onClick={() => setLimit(n => n + PAGE)} className="min-h-[2.75rem] w-full text-sm text-[var(--accent-cyan-text)] hover:underline">

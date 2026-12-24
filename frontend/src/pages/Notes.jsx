@@ -8,9 +8,13 @@ import { LibraryHead, NoteGrid } from '../components/notes/NoteLibrary';
 
 const categories = [
     {
-        path: '/finance-digest', label: '投資筆記', icon: NotebookText, endpoint: '/api/finance-digest/recent?days=365&include_unnoted=true',
+        path: '/finance-digest', label: '投資筆記', icon: NotebookText, endpoint: '/api/finance-digest/recent?days=3650&include_unnoted=true',
         describe: n => ({
-            href: n.has_note === false && n.url ? n.url : `/finance-digest?date=${n.date}&note=${encodeURIComponent(slugOf(n))}`,
+            href: n.has_note === false && n.url
+                ? n.url
+                : n.vault_id
+                    ? `/finance-digest?vault=${encodeURIComponent(n.vault_id)}`
+                    : `/finance-digest?date=${n.date}&note=${encodeURIComponent(slugOf(n))}`,
             external: n.has_note === false && Boolean(n.url),
             hasNote: n.has_note !== false,
             source: sourceOf(n), cover: n.cover_url, title: n.title,

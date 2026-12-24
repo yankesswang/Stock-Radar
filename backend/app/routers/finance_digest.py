@@ -13,8 +13,10 @@ Endpoints:
   GET /api/finance-digest/prices/{ticker} — 筆記裡嵌的走勢圖（一年日 K；沒收錄的股票也有）
   GET /api/finance-digest/{date}     — 指定日期的日報（YYYY-MM-DD），每篇附 check（查證結果，沒有就是 null）
 """
+import hashlib
 import html
 import json
+import os
 import re
 import time
 import urllib.request
@@ -22,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date as date_cls, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
@@ -40,6 +43,119 @@ ARTICLE_FEEDS_PATH = settings.PROJECT_ROOT / "backend" / "article_feeds.json"
 RSS_CACHE_PATH = DIGEST_DIR / "rss_catalog.json"
 _RSS_TTL = 900.0  # 15 分鐘快取 RSS 目錄，避免每次開頁都打外部網路
 _TAG_RE = re.compile(r"<[^>]+>")
+_VAULT_SKIP_DIRS = {"Stock Digest", "財報筆記", "_Archive", ".trash", ".obsidian"}
+_HOST_SOURCE = {
+    "mimivsjames2.substack.com": "MimiVsJames",
+    "mimivsjames.substack.com": "MimiVsJames",
+    "www.fomosoc.com": "FOMO SOC",
+    "fomosoc.com": "FOMO SOC",
+    "fomosoc.substack.com": "FOMO SOC",
+    "mviewpoint.substack.com": "Market Viewpoint",
+    "vincentcwyu.substack.com": "Vincent Yu",
+}
+_vault_cache: tuple[float, list[dict], dict[str, Path]] | None = None
+
+
+def _vault_invest_dir() -> Path | None:
+    for candidate in (
+        settings.OBSIDIAN_VAULT_DIR,
+        os.environ.get("VAULT_ROOT", ""),
+        str(Path.home() / "Documents" / "arthurwang_DB"),
+    ):
+        if not candidate:
+            continue
+        p = Path(candidate).expanduser() / "投資"
+        if p.is_dir():
+            return p
+    return None
+
+
+def _source_from_url(url: str, fallback: str = "") -> str:
+    host = (urlsplit(url).hostname or "").lower()
+    if host in _HOST_SOURCE or "mimivsjames" in host or "mimivsjanes" in host:
+        return _HOST_SOURCE.get(host, "MimiVsJames")
+    if fallback:
+        low = fallback.lower()
+        if "mimivsjames" in low or "mimivsjanes" in low:
+            return "MimiVsJames"
+        if "market viewpoint" in low or "m觀點" in low:
+            return "Market Viewpoint"
+        if "fomo soc" in low or "fomosoc" in low:
+            return "FOMO SOC"
+        return fallback
+    if host.endswith(".substack.com"):
+        return host.removesuffix(".substack.com")
+    return host.removeprefix("www.")
+
+
+def _parse_vault_head(path: Path, root: Path) -> dict | None:
+    try:
+        head = path.read_text(encoding="utf-8", errors="ignore")[:1800]
+    except OSError:
+        return None
+    if not head.startswith("---"):
+        return None
+    end_fm = head.find("\n---", 3)
+    if end_fm < 0:
+        return None
+    fm = head[3:end_fm]
+    body_head = head[end_fm + 4:]
+    m_url = re.search(r'^url:\s*"?([^"\n]+)"?', fm, re.M)
+    url = m_url.group(1).strip() if m_url else ""
+    if not url:
+        return None
+    m_title = re.search(r'^title:\s*"?([^"\n]+)"?', fm, re.M)
+    m_date = re.search(r'^date:\s*"?(\d{4}-\d{2}-\d{2})"?', fm, re.M)
+    m_src = re.search(r'^source:\s*"?([^"\n]+)"?', fm, re.M)
+    m_sec = re.search(r'^sector:\s*"?([^"\n]+)"?', fm, re.M)
+    d = m_date.group(1) if m_date else (path.name[:10] if _DATE_RE.match(path.name[:10]) else "")
+    tickers: list[str] = []
+    m_stocks = re.search(r"^stocks:\s*\n((?:[ \t]+-[^\n]+\n?)+)", fm, re.M)
+    if m_stocks:
+        for t in re.findall(r"^\s*-\s*[\"']?([A-Z]{1,5}(?:[.-][A-Z]{1,3})?)[\"']?\s*$", m_stocks.group(1), re.M):
+            if t not in tickers:
+                tickers.append(t)
+    m_claim = re.search(r"-\s+\*\*核心主張\*\*[：:]\s*([^\n]+)", body_head)
+    tldr = m_claim.group(1).strip() if m_claim else ""
+    rel = str(path.relative_to(root))
+    vault_id = hashlib.sha256(rel.encode("utf-8")).hexdigest()[:16]
+    source = _source_from_url(url, m_src.group(1).strip() if m_src else "")
+    return {
+        "vault_id": vault_id,
+        "date": d,
+        "title": (m_title.group(1).strip() if m_title else path.stem),
+        "sector": (m_sec.group(1).strip() if m_sec else (path.parent.name if path.parent != root else "")),
+        "url": url,
+        "cover_url": None,
+        "source": source,
+        "tickers": tickers,
+        "tldr": _truncate(tldr, 300),
+        "has_note": True,
+    }
+
+
+def _load_vault_articles() -> tuple[list[dict], dict[str, Path]]:
+    """掃描 Obsidian 投資/ 底下全部含 url 的整理筆記（MimiVsJames、FOMO SOC、Market Viewpoint、Vincent Yu 等），帶 5 分鐘快取。"""
+    global _vault_cache
+    now = time.monotonic()
+    if _vault_cache and now - _vault_cache[0] < _CACHE_TTL:
+        return _vault_cache[1], _vault_cache[2]
+    root = _vault_invest_dir()
+    if root is None:
+        return [], {}
+    items: list[dict] = []
+    by_id: dict[str, Path] = {}
+    for path in root.rglob("*.md"):
+        if any(part in _VAULT_SKIP_DIRS for part in path.relative_to(root).parts[:-1]):
+            continue
+        meta = _parse_vault_head(path, root)
+        if not meta:
+            continue
+        by_id[meta["vault_id"]] = path
+        items.append(meta)
+    items.sort(key=lambda n: (n.get("date") or "", n.get("title") or ""), reverse=True)
+    _vault_cache = (now, items, by_id)
+    return items, by_id
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SOURCE_RE = re.compile(r"\s*>\s*📖\s*來源：([^（\n]+)（")
 
@@ -230,11 +346,12 @@ def note_prices(ticker: str) -> dict:
 @router.get("/by-ticker")
 def digest_by_ticker(
     tickers: str = Query("", description="逗號分隔 ticker 清單，如 NVDA,META"),
-    days: int = Query(21, ge=1, le=365, description="回溯天數"),
+    days: int = Query(21, ge=1, le=3650, description="回溯天數"),
+    include_vault: bool = Query(False, description="是否一併查詢 Obsidian 歷史投資筆記"),
 ) -> dict:
     """近 N 天內提及各 ticker 的 digest 文章（只回截斷 TLDR，不回 content 全文）。
 
-    給 War Room 前端做「📰 財經 DIGEST」溯源 chip 的批次判定，也給 agent curl。
+    給 War Room 前端做「📰 財經 DIGEST」溯源 chip 的批次判定，也給個股頁與 agent 查詢。
     """
     _same = {"GOOG": "GOOGL", "TSMC": "TSM"}
     wanted = [t.strip().upper() for t in (tickers or "").split(",") if t.strip()]
@@ -243,7 +360,24 @@ def digest_by_ticker(
         wanted_by_canon: dict[str, list[str]] = {}
         for t in wanted:
             wanted_by_canon.setdefault(_same.get(t, t), []).append(t)
-        for item in load_recent_items(days):
+        pool = list(load_recent_items(min(days, 365)))
+        if include_vault:
+            cutoff = date_cls.today() - timedelta(days=days)
+            seen = {_norm_url(i.get("url") or "") for i in pool if i.get("url")}
+            vault_items, _ = _load_vault_articles()
+            for vi in vault_items:
+                norm = _norm_url(vi.get("url") or "")
+                if norm and norm in seen:
+                    continue
+                d = vi.get("date") or ""
+                if d:
+                    try:
+                        if date_cls.fromisoformat(d) < cutoff:
+                            continue
+                    except ValueError:
+                        pass
+                pool.append(vi)
+        for item in pool:
             item_canons = {_same.get(t, t) for t in item["tickers"]}
             hit_canons = item_canons.intersection(wanted_by_canon)
             if not hit_canons:
@@ -255,10 +389,13 @@ def digest_by_ticker(
                 "source": item["source"],
                 "url": item["url"],
                 "tldr": item["tldr"],
+                **({"vault_id": item["vault_id"]} if item.get("vault_id") else {}),
             }
             for canon in hit_canons:
                 for t in wanted_by_canon[canon]:
                     result[t].append(entry)
+        for t in result:
+            result[t].sort(key=lambda e: e.get("date") or "", reverse=True)
     return {
         "days": days,
         "items": result,
@@ -350,14 +487,36 @@ def _load_rss_catalog() -> list[dict]:
     return saved or []
 
 
+@router.get("/vault/{vault_id}")
+def get_vault_note(vault_id: str) -> dict:
+    """讀取一篇 Obsidian 投資/ 底下的完整筆記，格式與 /api/finance-digest/{date} 的單篇 item 一致。"""
+    if not re.fullmatch(r"[0-9a-f]{16}", vault_id):
+        raise HTTPException(status_code=400, detail="invalid vault id")
+    items, by_id = _load_vault_articles()
+    path = by_id.get(vault_id)
+    meta = next((i for i in items if i["vault_id"] == vault_id), None)
+    if not path or not path.is_file() or not meta:
+        raise HTTPException(status_code=404, detail="vault note not found")
+    content = path.read_text(encoding="utf-8", errors="ignore")
+    item = {
+        **meta,
+        "content": content,
+        "cover_url": _cover_url({"content": content}),
+    }
+    item["check"] = load_check(item)
+    item["tickers"] = item.get("tickers") or note_tickers(item)
+    return item
+
+
 @router.get("/recent")
-def recent_digests(days: int = Query(7, ge=1, le=365), include_unnoted: bool = Query(False)) -> dict:
-    """近 N 天所有 digest 文章的精簡列表 — 給 agent 當大盤敘事脈絡；include_unnoted=true 供前端一併列出尚無筆記的原文與各作者 RSS 文章。"""
-    items = list(load_recent_items(days))
+def recent_digests(days: int = Query(7, ge=1, le=3650), include_unnoted: bool = Query(False)) -> dict:
+    """近 N 天所有 digest 文章的精簡列表 — 給 agent 當大盤敘事脈絡；include_unnoted=true 供前端一併列出歷史 Obsidian 投資筆記與各作者 RSS 原文。"""
+    items = list(load_recent_items(min(days, 365)))
     if include_unnoted:
-        cutoff = date_cls.today() - timedelta(days=max(1, min(int(days or 7), 365)))
+        cutoff = date_cls.today() - timedelta(days=max(1, min(int(days or 7), 3650)))
         existing = {_norm_url(i["url"]) for i in items if i.get("url")}
-        for extra in [*_raw_articles(existing, cutoff), *_load_rss_catalog()]:
+        vault_items, _ = _load_vault_articles()
+        for extra in [*vault_items, *_raw_articles(existing, cutoff), *_load_rss_catalog()]:
             norm = _norm_url(extra.get("url") or "")
             if not norm or norm in existing:
                 continue
