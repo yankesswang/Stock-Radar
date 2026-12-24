@@ -13,11 +13,16 @@ Endpoints:
   GET /api/finance-digest/prices/{ticker} — 筆記裡嵌的走勢圖（一年日 K；沒收錄的股票也有）
   GET /api/finance-digest/{date}     — 指定日期的日報（YYYY-MM-DD），每篇附 check（查證結果，沒有就是 null）
 """
+import html
 import json
 import re
 import time
-from datetime import date as date_cls, datetime, timedelta
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date as date_cls, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
@@ -31,6 +36,10 @@ router = APIRouter()
 
 DIGEST_DIR = settings.DATA_DIR / "finance-digest"
 RAW_ARTICLES_DIR = Path.home() / ".yt-digest" / "finance-raw"
+ARTICLE_FEEDS_PATH = settings.PROJECT_ROOT / "backend" / "article_feeds.json"
+RSS_CACHE_PATH = DIGEST_DIR / "rss_catalog.json"
+_RSS_TTL = 900.0  # 15 分鐘快取 RSS 目錄，避免每次開頁都打外部網路
+_TAG_RE = re.compile(r"<[^>]+>")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SOURCE_RE = re.compile(r"\s*>\s*📖\s*來源：([^（\n]+)（")
 
@@ -257,14 +266,110 @@ def digest_by_ticker(
     }
 
 
+def _norm_url(url: str) -> str:
+    return (url or "").split("?", 1)[0].split("#", 1)[0].rstrip("/").lower()
+
+
+def _parse_feed_one(feed: dict) -> list[dict]:
+    name = str(feed.get("name") or "").strip()
+    rss = str(feed.get("rss") or "").strip()
+    if not rss:
+        return []
+    try:
+        req = urllib.request.Request(rss, headers={"User-Agent": "Stock-Radar/1.0"})
+        raw = urllib.request.urlopen(req, timeout=8).read()
+        root = ElementTree.fromstring(raw)
+    except Exception:
+        return []
+    out: list[dict] = []
+    for item in root.findall(".//item"):
+        link = (item.findtext("link") or "").strip()
+        title = html.unescape((item.findtext("title") or "").strip())
+        if not link or not title:
+            continue
+        pub_date = ""
+        raw_date = (item.findtext("pubDate") or "").strip()
+        if raw_date:
+            try:
+                dt = parsedate_to_datetime(raw_date)
+                dt = (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("Asia/Taipei"))
+                pub_date = dt.date().isoformat()
+            except (ValueError, OverflowError):
+                pass
+        desc = html.unescape(_TAG_RE.sub(" ", item.findtext("description") or "")).strip()
+        desc = re.sub(r"\s+", " ", desc)
+        enc = item.find("enclosure")
+        cover = (enc.get("url") or "").strip() if enc is not None else None
+        out.append({
+            "date": pub_date,
+            "title": title,
+            "sector": "",
+            "url": link,
+            "cover_url": cover or None,
+            "source": name,
+            "tickers": [],
+            "tldr": _truncate(desc, 260),
+            "has_note": False,
+        })
+    return out
+
+
+def _load_rss_catalog() -> list[dict]:
+    """讀取各訂閱作者（MimiVsJames、FOMO SOC、Market Viewpoint、Vincent Yu 等）RSS 最新文章，帶 15 分鐘檔案快取。"""
+    if not ARTICLE_FEEDS_PATH.is_file():
+        return []
+    now = time.time()
+    saved: list[dict] | None = None
+    try:
+        if RSS_CACHE_PATH.is_file():
+            age = now - RSS_CACHE_PATH.stat().st_mtime
+            saved = json.loads(RSS_CACHE_PATH.read_text(encoding="utf-8"))
+            if isinstance(saved, list) and age < _RSS_TTL:
+                return saved
+    except (OSError, ValueError):
+        saved = None
+    try:
+        feeds = json.loads(ARTICLE_FEEDS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return saved or []
+    if not isinstance(feeds, list) or not feeds:
+        return saved or []
+    fresh: list[dict] = []
+    with ThreadPoolExecutor(max_workers=min(4, len(feeds))) as pool:
+        for batch in pool.map(_parse_feed_one, feeds):
+            fresh.extend(batch)
+    if fresh:
+        try:
+            DIGEST_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = RSS_CACHE_PATH.with_suffix(f".{time.monotonic_ns()}.tmp")
+            tmp.write_text(json.dumps(fresh, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(RSS_CACHE_PATH)
+        except OSError:
+            pass
+        return fresh
+    return saved or []
+
+
 @router.get("/recent")
 def recent_digests(days: int = Query(7, ge=1, le=365), include_unnoted: bool = Query(False)) -> dict:
-    """近 N 天所有 digest 文章的精簡列表 — 給 agent 當大盤敘事脈絡；include_unnoted=true 供前端一併列出尚無筆記的原文。"""
+    """近 N 天所有 digest 文章的精簡列表 — 給 agent 當大盤敘事脈絡；include_unnoted=true 供前端一併列出尚無筆記的原文與各作者 RSS 文章。"""
     items = list(load_recent_items(days))
     if include_unnoted:
         cutoff = date_cls.today() - timedelta(days=max(1, min(int(days or 7), 365)))
-        existing = {i["url"] for i in items if i.get("url")}
-        items.extend(_raw_articles(existing, cutoff))
+        existing = {_norm_url(i["url"]) for i in items if i.get("url")}
+        for extra in [*_raw_articles(existing, cutoff), *_load_rss_catalog()]:
+            norm = _norm_url(extra.get("url") or "")
+            if not norm or norm in existing:
+                continue
+            d = extra.get("date") or ""
+            if d:
+                try:
+                    if date_cls.fromisoformat(d) < cutoff:
+                        continue
+                except ValueError:
+                    pass
+            existing.add(norm)
+            items.append(extra)
         items.sort(key=lambda n: (n.get("date") or "", int(bool(n.get("has_note")))), reverse=True)
     return {"days": days, "count": len(items), "items": items}
 
