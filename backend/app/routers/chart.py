@@ -1,6 +1,7 @@
 """
 OHLCV + technical indicators endpoint for stock price charts.
 """
+import logging
 import math
 import time
 from urllib.parse import quote
@@ -10,9 +11,11 @@ import pandas as pd
 import numpy as np
 import requests
 
+from .. import level_engine
 from ..indicators import compute_indicator_frame, compute_analytics
 from ..trendlines import regression_channel_frame, compute_trend_structure
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 BENCHMARK = "SPY"
@@ -93,7 +96,7 @@ def _compute_indicators(df: pd.DataFrame, extra: pd.DataFrame | None = None) -> 
     obv = (sign * vol).cumsum()
 
     out = pd.DataFrame({
-        "time":     df.index.astype("int64") // 10**9,
+        "time":     df.index.as_unit("s").astype("int64"),      # pandas 3 的索引不一定是奈秒
         "open":     df["Open"],
         "high":     df["High"],
         "low":      df["Low"],
@@ -310,6 +313,23 @@ def _find_sr_levels(df: pd.DataFrame, window: int = 20, n_levels: int = 6, tol: 
     return {"resistance": _cluster("resistance"), "support": _cluster("support")}
 
 
+def _price_zones(ticker: str, df: pd.DataFrame, interval: str) -> dict | None:
+    """回測過的支撐壓力區（level_engine）。一律用日線算，切換週期時區間才不會跟著變。"""
+    try:
+        if interval != "1d" or len(df) < level_engine.LOOKBACK:
+            key = f"__DAILY__{ticker}"
+            daily = _cache_get(key)
+            if daily is None:
+                daily = yf.Ticker(ticker).history(period="5y", interval="1d", auto_adjust=True)
+                daily = daily.dropna(subset=["High", "Low", "Close"])
+                _cache_set(key, daily)
+            df = daily
+        return level_engine.find(df["High"], df["Low"], df["Close"], df["Volume"].fillna(0))
+    except Exception:       # 算不出來就退回舊算法，不要讓整張圖消失
+        logger.warning("price zones failed for %s", ticker, exc_info=True)
+        return None
+
+
 _PERIOD_MAP = {
     "1m":  ("1mo",  "1d"),
     "3m":  ("3mo",  "1d"),
@@ -486,7 +506,7 @@ def get_chart(
         pass
 
     bars = _compute_indicators(df, extra)
-    sr   = _find_sr_levels(df)
+    sr   = _price_zones(ticker.upper(), df, yf_interval) or _find_sr_levels(df)
 
     # Analytics need the legacy oscillators too so the aggregate rating can vote
     # on RSI / MACD / Williams %R alongside the new indicators.

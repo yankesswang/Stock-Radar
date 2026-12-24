@@ -39,6 +39,10 @@ import StockEarningsNotes from './pages/StockEarningsNotes';
 const WarRoom = lazy(() => import('./pages/WarRoom'));
 const PostMarketReview = lazy(() => import('./pages/PostMarketReview'));
 const QaLog = lazy(() => import('./pages/QaLog'));
+const Notes = lazy(() => import('./pages/Notes'));
+const FinanceNotes = lazy(() => import('./pages/FinanceNotes'));
+const VideoNotes = lazy(() => import('./pages/VideoNotes'));
+const PodcastNotes = lazy(() => import('./pages/PodcastNotes'));
 
 // 舊每日報告的書籤：帶著原本的分頁去對應的新位置
 function BriefingRedirect() {
@@ -121,7 +125,14 @@ function App() {
             <Route path="/briefing" component={BriefingRedirect} />
             {/* 舊書籤：直接進完整版的對應分頁，不再繞經 Portfolio 頁 */}
             <Route path="/market-digest"><Redirect to="/war-room?panel=digest" /></Route>
-            <Route path="/finance-digest"><Redirect to="/war-room?panel=news" /></Route>
+            {/* 電子報筆記全文：戰情室只有截斷的 TL;DR，全文在這頁讀 */}
+            <Route path="/notes" component={Notes} />
+            <Route path="/finance-digest" component={FinanceNotes} />
+            <Route path="/video-notes" component={VideoNotes} />
+            <Route path="/video-notes/stock/:ticker" component={VideoNotes} />
+            <Route path="/video-notes/:video" component={VideoNotes} />
+            <Route path="/podcast-notes" component={PodcastNotes} />
+            <Route path="/podcast-notes/:episode" component={PodcastNotes} />
             {/* 復盤的完整畫面只有一份，在 /review —— 每日報告不再重畫一次 */}
             <Route path="/ai-report"><Redirect to="/review" /></Route>
             <Route path="/war-room" component={WarRoom} />

@@ -22,6 +22,8 @@ from .routers import stocks, valuations, industries, search, compare, screener, 
 from .routers import tabs
 from .routers import options_flow
 from .routers import intraday
+from .routers import video_notes
+from .routers import podcast_notes
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +148,8 @@ app.include_router(options.router,         prefix="/api/stocks",            tags
 app.include_router(macro.router,           prefix="/api/macro",             tags=["macro"])
 app.include_router(sectors.router,         prefix="/api/sectors",           tags=["sectors"])
 app.include_router(finance_digest.router,  prefix="/api/finance-digest",    tags=["finance-digest"])
+app.include_router(video_notes.router,     prefix="/api/video-notes",       tags=["video-notes"])
+app.include_router(podcast_notes.router,   prefix="/api/podcast-notes",     tags=["podcast-notes"])
 app.include_router(stock_digest.router,     prefix="/api/stock-digest",      tags=["stock-digest"])
 app.include_router(market_news.router,      prefix="/api/market-news",       tags=["market-news"])
 app.include_router(earnings_notes.router, prefix="/api/earnings-notes", tags=["earnings-notes"])

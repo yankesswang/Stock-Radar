@@ -9,6 +9,7 @@ import AnalystRevisionPanel from '../components/AnalystRevisionPanel';
 import PriceChartPanel from '../components/PriceChartPanel';
 import KeyMetricsSummary from '../components/KeyMetricsSummary';
 import StockNewsPanel from '../components/StockNewsPanel';
+import StockRelatedNotesPanel from '../components/StockRelatedNotesPanel';
 import GroupSelect from '../components/GroupSelect';
 import TechStrip from '../components/TechStrip';
 
@@ -208,6 +209,9 @@ export default function StockDetail() {
             {/* Analyst revisions — replaces the old price-vs-fair-value history chart,
                 which only restated what the valuation cards above already show. */}
             <AnalystRevisionPanel key={ticker} ticker={ticker} />
+
+            {/* Related Investment Notes, Podcast Notes, and Video Notes mentioning this ticker */}
+            <StockRelatedNotesPanel ticker={ticker} />
 
             {/* Latest News (same source as Stock Digest — Google News RSS) */}
             <StockNewsPanel ticker={ticker} company={latest.company_name} />

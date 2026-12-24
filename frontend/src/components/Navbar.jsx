@@ -12,6 +12,7 @@ import {
   ChevronDown,
   LayoutList,
   Menu,
+  NotebookText,
   X,
   MessageSquare,
   Waves,
@@ -20,11 +21,15 @@ import {
 import GlobalSearch from './GlobalSearch';
 import ThemeToggle from './ThemeToggle';
 
+const NOTES = { href: '/notes', label: '筆記', icon: NotebookText,
+  match: ['/finance-digest', '/video-notes', '/podcast-notes'] };
+
 // Most-used links stay flat on the bar.
 const PRIMARY = [
   { href: '/', label: 'Home' },
   { href: '/portfolio/gsheet', label: 'Portfolio', icon: Briefcase, matchPrefix: '/portfolio' },
   { href: '/valuations', label: 'Valuations', icon: BarChart3 },
+  NOTES,
 ];
 
 // Everything else is grouped into dropdowns — each item appears exactly once.
@@ -123,7 +128,7 @@ export default function Navbar() {
                 <NavLink
                   key={item.href}
                   href={item.href}
-                  active={isActive(item.href, item.matchPrefix)}
+                  active={itemActive(item)}
                   icon={item.icon}
                 >
                   {item.label}
@@ -155,6 +160,9 @@ export default function Navbar() {
               Add
             </Link>
 
+            <div className="shrink-0 xl:hidden">
+              <NavLink href={NOTES.href} active={itemActive(NOTES)}>{NOTES.label}</NavLink>
+            </div>
             {/* Mobile: theme toggle + hamburger (hidden on desktop) */}
             <ThemeToggle className="xl:hidden h-10 w-10" size={17} />
             <button
@@ -176,11 +184,11 @@ export default function Navbar() {
               aria-label="行動版導覽"
               className="mobile-nav-sheet xl:hidden flex flex-col gap-1"
             >
-              {PRIMARY.map((item) => (
+              {PRIMARY.filter(item => item !== NOTES).map((item) => (
                 <MobileLink
                   key={item.href}
                   href={item.href}
-                  active={isActive(item.href, item.matchPrefix)}
+                  active={itemActive(item)}
                   icon={item.icon}
                 >
                   {item.label}

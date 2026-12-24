@@ -1,0 +1,133 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useSearch } from 'wouter';
+import { ExternalLink } from 'lucide-react';
+import axios from '../lib/apiClient';
+import Markdown from '../components/Markdown';
+import NoteInsight from '../components/NoteInsight';
+import NotePrice from '../components/NotePrice';
+import NoteLibrary, { LibraryHead } from '../components/notes/NoteLibrary';
+import NoteReader, { ChapterCard, NoteCard, NoteChip, TldrCard } from '../components/notes/NoteReader';
+import { parseDigest, slugOf, sourceOf } from '../components/notes/digest';
+
+// 投資筆記 —— finance digest（Substack 電子報 → 整理筆記）的全文閱讀頁。
+//
+// 戰情室只把這份資料當溯源：個股小視窗給的是截斷的 TL;DR。要讀全文只有這裡。
+//   /finance-digest                       筆記庫
+//   /finance-digest?date=…&note=<slug>    一篇筆記；只有 date 就開那天的第一篇
+// 財經影片的筆記是另一個獨立的區塊（pages/VideoNotes.jsx），兩邊共用 components/notes 的版型。
+
+const API = '/api/finance-digest';
+const LINK = 'text-[var(--accent-cyan-text)] hover:underline';
+
+const Message = ({ children, alert }) => (
+    <p role={alert ? 'alert' : 'status'} className={`card py-12 text-center ${alert ? 'text-[var(--accent-danger)]' : 'text-[var(--text-muted)]'}`}>{children}</p>
+);
+
+function Cover({ name, src }) {
+    const [failedSrc, setFailedSrc] = useState(null);
+    if (src && src !== failedSrc) {
+        return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer"
+            className="h-full w-full object-cover" onError={() => setFailedSrc(src)} />;
+    }
+    return (
+        <span className="grid h-full w-full place-items-center bg-[var(--color-accent-soft)] px-1.5 text-center text-[11px] font-bold leading-tight text-[var(--accent-cyan-text)]">
+            <span className="line-clamp-2">{name}</span>
+        </span>
+    );
+}
+
+function Library() {
+    const [items, setItems] = useState(null);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        axios.get(`${API}/recent?days=365&include_unnoted=true`).then(r => setItems(r.data.items || [])).catch(() => setFailed(true));
+    }, []);
+    const rows = useMemo(() => (items || []).map(n => {
+        const source = sourceOf(n);
+        const unnoted = n.has_note === false && Boolean(n.url);
+        return {
+            key: `${n.date}:${n.url || n.title}`,
+            href: unnoted ? n.url : `/finance-digest?date=${n.date}&note=${encodeURIComponent(slugOf(n))}`,
+            external: unnoted,
+            hasNote: n.has_note !== false,
+            title: n.title,
+            summary: n.tldr ? parseDigest(`## TL;DR\n${n.tldr}`).tldr.lead.replace(/\*\*/g, '') : '',
+            cover: <Cover name={source} src={n.cover_url} />,
+            group: source,
+            topic: n.sector,
+            tickers: n.tickers,
+            date: n.date,
+        };
+    }), [items]);
+    return (
+        <div className="space-y-5">
+            <LibraryHead title="投資筆記" count={items?.length} />
+            {!items ? <Message alert={failed}>{failed ? '筆記讀取失敗，請確認後端有在執行。' : '載入中…'}</Message>
+                : !items.length ? <Message>還沒有任何筆記。</Message>
+                    : <NoteLibrary rows={rows} groupLabel="來源" placeholder="搜尋標題、關鍵字、來源或股票代號" />}
+        </div>
+    );
+}
+
+function DigestNote({ item, date }) {
+    // 讀回筆記失敗時 content 會是空的，退回只顯示 TL;DR
+    const note = useMemo(() => parseDigest(item.content || `## TL;DR\n${item.tldr || ''}`), [item]);
+    const { tickers = [], check } = item;
+    const source = note.source || sourceOf(item);
+    const written = note.date || check?.note_date || date;
+    const { lead, extras } = note.tldr;
+    const sections = [
+        (lead || extras.length > 0) && { id: 'tldr', label: '核心摘要', body: () => <TldrCard tickers={tickers} lead={lead} extras={extras} /> },
+        tickers.length > 0 && { id: 'price', label: '股價走勢', body: () => <NotePrice tickers={tickers} noteDate={written} check={check} /> },
+        { id: 'insight', label: '見解：Stock-Radar 查證', body: () => (
+            <NoteCard flush title="見解">
+                {check && <p className="px-5 text-[13px] text-[var(--color-muted)] sm:px-7">Stock-Radar 查證，{new Date(check.generated_at).toLocaleDateString('zh-TW')}</p>}
+                <NoteInsight check={check} />
+            </NoteCard>
+        ) },
+        ...note.chapters.map((c, i) => ({
+            id: `ch-${i + 1}`, label: c.title, chapter: true,
+            body: (skim) => (
+                <ChapterCard number={i + 1} title={c.title} tickers={tickers}>
+                    {skim ? c.outline.length > 0 && <Markdown tickers={tickers}>{c.outline.map(x => `- ${x}`).join('\n')}</Markdown>
+                        : c.body && <Markdown tickers={tickers}>{c.body}</Markdown>}
+                </ChapterCard>
+            ),
+        })),
+    ].filter(Boolean);
+    return (
+        <NoteReader
+            back={{ href: '/finance-digest', label: '投資筆記' }} crumb={source} title={item.title} subtitle={item.sector} sections={sections}
+            cover={item.cover_url && <img src={item.cover_url} alt="" referrerPolicy="no-referrer" onError={e => { e.currentTarget.hidden = true; }} />}
+            meta={<>
+                <span>{note.chapters.length} 個章節</span><span>{written}</span>
+                {item.url && <a href={item.url} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 ${LINK}`}>看原文 <ExternalLink size={13} aria-hidden="true" /></a>}
+            </>}
+            chips={tickers.map(t => <NoteChip key={t} href={`/stock/${t}`}>{t}</NoteChip>)}
+        />
+    );
+}
+
+function OneNote({ date, slug }) {
+    const [state, setState] = useState({});
+    useEffect(() => {
+        let stale = false;
+        axios.get(`${API}/${encodeURIComponent(date)}`).then(r => { if (!stale) setState({ items: r.data.items || [] }); })
+            .catch(() => { if (!stale) setState({ failed: true }); });
+        return () => { stale = true; };
+    }, [date]);
+    const item = slug ? state.items?.find(n => slugOf(n) === slug) : state.items?.[0];
+    if (item) return <DigestNote item={item} date={date} />;
+    return state.failed || state.items ? <Message alert>找不到這篇筆記。</Message> : <Message>載入中…</Message>;
+}
+
+export default function FinanceNotes() {
+    const query = new URLSearchParams(useSearch() || '');
+    const date = query.get('date');
+    const slug = query.get('note');
+    return (
+        <div className="container py-6 lg:py-8">
+            {date ? <OneNote key={`${date}:${slug}`} date={date} slug={slug} /> : <Library />}
+        </div>
+    );
+}

@@ -1,0 +1,139 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'wouter';
+import './reading.css';
+import { ExternalLink, Search } from 'lucide-react';
+
+// 筆記庫：搜尋、分類標籤、縮圖卡片。影片筆記和投資筆記共用，版面跟 digital_KOL 的筆記庫一致。
+// rows：{ key, href, title, summary, cover, group, topic, tickers, date }
+
+const PAGE = 20;
+
+const chip = (on) => `inline-flex min-h-[2.25rem] shrink-0 items-center gap-2 rounded-full border px-3.5 text-[13px] font-medium ${on
+    ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-ink)]'
+    : 'border-[var(--color-rule)] bg-[var(--color-surface)] text-[var(--color-ink)]'}`;
+
+export function NoteGrid({ rows }) {
+    return (
+        <ul className="library-grid">
+            {rows.map(r => {
+                const body = (
+                    <>
+                        <div className="library-thumb">{r.cover}</div>
+                        <div className="library-copy">
+                            <h3>{r.title}</h3>
+                            <div className="library-meta">{r.group}<span aria-hidden="true"> · </span><time>{r.date}</time></div>
+                            {r.summary && <p className="line-clamp-3">{r.summary}</p>}
+                            <div className="library-tags">
+                                {r.category && <span className="library-kind"><r.category.icon size={12} />{r.category.label}</span>}
+                                {r.hasNote === false && (
+                                    <span className="inline-flex items-center gap-1 opacity-75">
+                                        尚無筆記{r.external && <ExternalLink size={11} aria-hidden="true" />}
+                                    </span>
+                                )}
+                                {r.topic && <span title={r.topic}>{r.topic}</span>}
+                                {r.tickers?.slice(0, 4).map(t => <span key={t} className="font-mono">{t}</span>)}
+                                {r.tickers?.length > 4 && <span>+{r.tickers.length - 4}</span>}
+                            </div>
+                        </div>
+                    </>
+                );
+                return (
+                    <li key={r.key || r.href}>
+                        {r.external ? (
+                            <a href={r.href} target="_blank" rel="noreferrer" className="library-card" aria-label={`開啟原文：${r.title}`}>
+                                {body}
+                            </a>
+                        ) : (
+                            <Link href={r.href} className="library-card" aria-label={`閱讀筆記：${r.title}`}>
+                                {body}
+                            </Link>
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
+export function Segmented({ label, options, value, onChange }) {
+    return (
+        <div role="group" aria-label={label} className="inline-flex rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-paper-3)] p-0.5">
+            {options.map(o => (
+                <button key={o.key} type="button" aria-pressed={o.key === value} aria-label={o.name} onClick={() => onChange(o.key)}
+                    className={`inline-flex min-h-[2.125rem] items-center gap-1.5 rounded-[calc(var(--radius-control)-2px)] px-3 text-[13px] font-medium ${o.key === value
+                        ? 'bg-[var(--color-surface-raised)] text-[var(--color-ink)] ring-1 ring-[var(--color-rule)]' : 'text-[var(--color-muted)]'}`}>
+                    {o.label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+export function LibraryHead({ title, count, unit = '篇', children }) {
+    return (
+        <header className="library-heading flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-rule)] pb-4">
+            <h1 className="flex items-baseline gap-2.5 text-2xl font-bold tracking-tight">
+                {title}{count != null && <span className="font-mono text-[13px] font-normal text-[var(--color-muted)]">{count} {unit}</span>}
+            </h1>
+            {children}
+        </header>
+    );
+}
+
+export default function NoteLibrary({ rows, groupLabel, placeholder }) {
+    const [query, setQuery] = useState('');
+    const [group, setGroup] = useState('');
+    const [noteFilter, setNoteFilter] = useState('all');
+    const [limit, setLimit] = useState(PAGE);
+    const hasUnnoted = useMemo(() => rows.some(r => r.hasNote === false), [rows]);
+    const notedCount = useMemo(() => rows.filter(r => r.hasNote !== false).length, [rows]);
+    const groups = useMemo(() => {
+        const count = new Map();
+        rows.forEach(r => r.group && count.set(r.group, (count.get(r.group) || 0) + 1));
+        return [...count].sort((a, b) => b[1] - a[1]);
+    }, [rows]);
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const found = rows.filter(r => (!group || r.group === group)
+        && (noteFilter === 'all' || (noteFilter === 'noted' ? r.hasNote !== false : r.hasNote === false))
+        && words.every(w => `${r.title} ${r.summary} ${r.group} ${r.topic} ${(r.tickers || []).join(' ')}`.toLowerCase().includes(w)));
+
+    return (
+        <div className="library-results space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="relative block w-full max-w-md flex-1">
+                    <span className="sr-only">搜尋筆記</span>
+                    <Search size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-muted)]" />
+                    <input type="search" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE); }} placeholder={placeholder}
+                        style={{ paddingLeft: '2.5rem' }}
+                        className="min-h-[2.75rem] w-full rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] pr-3 text-[15px] text-[var(--color-ink)]" />
+                </label>
+                {hasUnnoted && (
+                    <Segmented
+                        label="筆記狀態"
+                        value={noteFilter}
+                        onChange={v => { setNoteFilter(v); setLimit(PAGE); }}
+                        options={[
+                            { key: 'all', label: `全部 ${rows.length}` },
+                            { key: 'noted', label: `已有筆記 ${notedCount}` },
+                            { key: 'unnoted', label: `尚無筆記 ${rows.length - notedCount}` },
+                        ]}
+                    />
+                )}
+            </div>
+            <div role="group" aria-label={groupLabel} className="flex gap-2 overflow-x-auto pb-1">
+                {[['', rows.length], ...groups].map(([name, n]) => (
+                    <button key={name} type="button" aria-pressed={group === name} onClick={() => { setGroup(name); setLimit(PAGE); }} className={chip(group === name)}>
+                        {name || `全部${groupLabel}`}<span className="tabular-nums text-[var(--color-muted)]">{n}</span>
+                    </button>
+                ))}
+            </div>
+            <NoteGrid rows={found.slice(0, limit)} />
+            {!found.length && <p role="status" className="py-12 text-center text-[var(--color-muted)]">找不到符合的筆記，換個關鍵字或分類試試。</p>}
+            {found.length > limit && (
+                <button type="button" onClick={() => setLimit(n => n + PAGE)} className="min-h-[2.75rem] w-full text-sm text-[var(--accent-cyan-text)] hover:underline">
+                    再顯示 {Math.min(PAGE, found.length - limit)} 篇（還有 {found.length - limit} 篇）
+                </button>
+            )}
+        </div>
+    );
+}

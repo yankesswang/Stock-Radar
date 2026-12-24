@@ -3,6 +3,7 @@ import asyncio
 import csv
 import json
 import sys
+import threading
 import time
 from datetime import date, datetime, time as dt_time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -26,6 +27,7 @@ try:
     import claude_guard as _guard  # noqa: E402
 except ModuleNotFoundError:
     from src import claude_guard as _guard  # noqa: E402
+from src.quotes import get_quotes  # noqa: E402
 from ..database import SessionLocal, get_db
 from ..models import Stock
 from ..services.notification_config import line_access_token, telegram_config
@@ -38,6 +40,7 @@ PRICE_MOVE_THRESHOLD_PCT = 5.0
 VOLUME_CONFIRMED_MOVE_THRESHOLD_PCT = 3.0
 VOLUME_RATIO_THRESHOLD = 2.5
 _MARKET_MOVE_CACHE: dict = {"data": None, "ts": 0}
+_MARKET_MOVE_LOCK = threading.Lock()   # 同時開幾個頁面也只掃一次；重複掃會讓 Yahoo 限流
 _MARKET_RANKING_CACHE: dict = {"data": None, "ts": 0}
 _SEEN_PATH: Path = settings.DATA_DIR / "telegram_notifications_seen.json"
 TELEGRAM_NOTIFICATION_INTERVAL_SECONDS = 5 * 60
@@ -374,6 +377,11 @@ def _scan_market_move(ticker: str, company_name: str | None) -> dict | None:
 
 @router.get("/market-movers")
 def get_market_movers(db: Session = Depends(get_db)):
+    with _MARKET_MOVE_LOCK:
+        return _market_movers(db)
+
+
+def _market_movers(db: Session) -> dict:
     global _MARKET_MOVE_CACHE
 
     now_taipei = _taipei_now()
@@ -396,6 +404,11 @@ def get_market_movers(db: Session = Depends(get_db)):
 
     stocks = db.query(Stock.ticker, Stock.company_name).order_by(Stock.ticker).all()
     movers: list[dict] = []
+    # 兩個門檻都至少要漲跌 3%：先用報價篩，只有過關的才抓一個月歷史。
+    # 每檔都抓歷史的話，開著一個分頁就會把 yfinance 的額度用光，其他功能全部抓不到。
+    quotes = get_quotes([stock.ticker for stock in stocks])
+    floor = min(PRICE_MOVE_THRESHOLD_PCT, VOLUME_CONFIRMED_MOVE_THRESHOLD_PCT)
+    stocks = [s for s in stocks if abs((quotes.get(s.ticker.upper()) or {}).get("change_percent") or 0) >= floor]
 
     with ThreadPoolExecutor(max_workers=12) as pool:
         futures = {

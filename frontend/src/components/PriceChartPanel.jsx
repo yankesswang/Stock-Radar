@@ -5,6 +5,7 @@ import {
   createChart, CrosshairMode, ColorType,
   CandlestickSeries, LineSeries, HistogramSeries, createSeriesMarkers,
 } from 'lightweight-charts';
+import { bandName, confirmedBands, drawBands, zoneBands } from './priceBands';
 import {
   RefreshCw, Settings2, AlertTriangle, TrendingUp, TrendingDown, Minus,
   Layers, Gauge, Crosshair, Activity, ChevronDown,
@@ -46,7 +47,8 @@ const barDate = (t) => new Date((t + 43200) * 1000).toISOString().slice(0, 10);
 const OVERLAY_DEFS = [
   { key: 'earn',   label: '財報日',                desc: 'E 標記',        color: EARN_COLOR, special: 'earn' },
   { key: 'cost',   label: '持倉成本',              desc: '加權均價',       color: COST_COLOR, special: 'cost' },
-  { key: 'sr',     label: 'Support / Resistance', desc: '',              color: '#34d399', special: 'sr' },
+  { key: 'drawn',  label: '影片支撐壓力',          desc: '財經影片作者畫的區間', color: '#f59e0b', special: 'drawn' },
+  { key: 'sr',     label: '支撐壓力',             desc: '回測過的價位區',              color: '#34d399', special: 'sr' },
   { key: 'trend',  label: '趨勢線',                desc: '自動偵測',       color: '#38bdf8', special: 'trend' },
   { key: 'regch',  label: '回歸通道',              desc: '±1σ/±2σ',       color: '#a78bfa',
     lines: [{ f: 'reg_mid', c: '#a78bfa', width: 2 },
@@ -165,7 +167,7 @@ const DEFAULT_ACTIVE = {
   st: false, psar: false, chand: false, pivots: false, fib: false, vp: false,
   squeeze: false, atr: false, cci: false, mfi: false, cmf: false, aroon: false,
   bbpct: false, willr: false, rs: false, obv: false, adl: false, kdj: false, rvol: false,
-  td: true, earn: true, cost: true,
+  td: true, earn: true, cost: true, drawn: false,
 };
 
 // 圖面顏色來自 index.css 的 --chart-* token：亮色下維持原本的深色圖面，
@@ -577,8 +579,8 @@ const fmtSigned = (v, d = 1) => (v == null ? '—' : `${v > 0 ? '+' : ''}${Numbe
 function buildLadder(close, srData, analytics) {
   if (!close) return { above: [], below: [] };
   const raw = [];
-  (srData?.resistance ?? []).forEach(l => raw.push({ price: l.price, src: `S/R 觸及 ${l.touches}` }));
-  (srData?.support ?? []).forEach(l => raw.push({ price: l.price, src: `S/R 觸及 ${l.touches}` }));
+  (srData?.resistance ?? []).forEach(l => raw.push({ price: l.price, src: l.why ? `支撐壓力區 ${bandName(l)}` : `S/R 觸及 ${l.touches}` }));
+  (srData?.support ?? []).forEach(l => raw.push({ price: l.price, src: l.why ? `支撐壓力區 ${bandName(l)}` : `S/R 觸及 ${l.touches}` }));
   // Trendlines only earn a rung when the regime says this series respects them.
   // On a mean-reverting series a "下降支撐線 觸及 18" is confinement inside a
   // range, not a level anyone defends — listing it invents structure.
@@ -824,6 +826,18 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
     return () => { alive = false; };
   }, [ticker]);
 
+  // 財經影片作者畫在圖上的支撐壓力（digital_KOL 的 pipeline 寫進 data/video-notes）
+  const [rawDrawn, setDrawn] = useState(null);
+  const drawn = rawDrawn?.ticker === ticker ? rawDrawn.levels : null;
+  useEffect(() => {
+    if (!ticker) return undefined;
+    let alive = true;
+    axios.get(`/api/video-notes/levels/${encodeURIComponent(ticker)}`)
+      .then(res => { if (alive) setDrawn({ ticker, levels: res.data.levels }); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [ticker]);
+
   // Refs for DOM containers
   const containerRef = useRef(null);
   const priceRef     = useRef(null);
@@ -1065,22 +1079,28 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
         }));
       }
 
+      if (active.drawn) drawBands(candle, drawn, null, 'right');      // 系統自己的區間標在左邊
+
       // Support / Resistance price lines
       // 價格軸標籤重疊時 lightweight-charts 會把標籤推開，S/R 一多成本標籤就被擠到
       // 離線好幾格的地方。所以只有強度 ≥3 的 S/R 才掛軸標籤，且離成本 1.5% 內的不掛。
       if (active.sr) {
-        const { resistance, support } = srData;
-        const costs = active.cost ? (events?.positions ?? []).map(p => p.avg_cost) : [];
-        const srLabel = lvl => lvl.strength >= 3
-          && !costs.some(c => Math.abs(lvl.price - c) / c < 0.015);
-        resistance.forEach(lvl => candle.createPriceLine({
-          price: lvl.price, color: `rgba(248,113,113,${0.35 + lvl.strength * 0.1})`,
-          lineWidth: lvl.strength >= 3 ? 2 : 1, lineStyle: 0, axisLabelVisible: srLabel(lvl), title: '',
-        }));
-        support.forEach(lvl => candle.createPriceLine({
-          price: lvl.price, color: `rgba(52,211,153,${0.35 + lvl.strength * 0.1})`,
-          lineWidth: lvl.strength >= 3 ? 2 : 1, lineStyle: 0, axisLabelVisible: srLabel(lvl), title: '',
-        }));
+        const zones = zoneBands(srData);
+        if (zones) drawBands(candle, zones, bars[bars.length - 1]?.close);
+        else {
+          const { resistance, support } = srData;
+          const costs = active.cost ? (events?.positions ?? []).map(p => p.avg_cost) : [];
+          const srLabel = lvl => lvl.strength >= 3
+            && !costs.some(c => Math.abs(lvl.price - c) / c < 0.015);
+          resistance.forEach(lvl => candle.createPriceLine({
+            price: lvl.price, color: `rgba(248,113,113,${0.35 + lvl.strength * 0.1})`,
+            lineWidth: lvl.strength >= 3 ? 2 : 1, lineStyle: 0, axisLabelVisible: srLabel(lvl), title: '',
+          }));
+          support.forEach(lvl => candle.createPriceLine({
+            price: lvl.price, color: `rgba(52,211,153,${0.35 + lvl.strength * 0.1})`,
+            lineWidth: lvl.strength >= 3 ? 2 : 1, lineStyle: 0, axisLabelVisible: srLabel(lvl), title: '',
+          }));
+        }
       }
 
       // ── Auto trendlines ────────────────────────────────────────────────
@@ -1294,7 +1314,7 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
       chartsRef.current = {};
       seriesRef.current = {};
     };
-  }, [bars, loading, error, activeIndicators, barMap, srData, analytics, forceTrend, events]);
+  }, [bars, loading, error, activeIndicators, barMap, srData, analytics, forceTrend, events, drawn]);
 
   // ── 主題切換：canvas 不會跟 CSS 變數，得手動把新調色盤套到每張圖 ──────
   useEffect(() => Theme.subscribe(() => {
@@ -1326,6 +1346,7 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
   const fmtSR = (v, digits = 1) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : null);
 
   const levelTier = (lvl) => {
+    if (lvl?.why) return lvl.strength >= 3 ? 'strong' : lvl.strength === 1 ? 'weak' : 'medium';
     const score = typeof lvl?.score === 'number' ? lvl.score : 0;
     const strength = typeof lvl?.strength === 'number' ? lvl.strength : 0;
     const touches = typeof lvl?.touches === 'number' ? lvl.touches : 0;
@@ -1849,7 +1870,7 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
           <div className="flex items-center gap-2">
             <Layers size={15} className="text-[#e879f9]" />
             <span className="text-sm font-bold">Support &amp; Resistance Levels</span>
-            <span className="text-xs text-[var(--text-muted)]">swing + gap + volume · {period} data</span>
+            <span className="text-xs text-[var(--text-muted)]">{zoneBands(srData) ? '用上百檔十年股價回測選出的價位區' : `swing + gap + volume · ${period} data`}</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
@@ -1872,20 +1893,21 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
                           <span className="text-[11px] font-bold text-[#f87171] w-5 shrink-0">
                             R{srData.resistance.length - idx}
                           </span>
-                          <span className="font-mono font-bold text-sm text-[var(--text-primary)] flex-1">${lvl.price}</span>
+                          <span className="font-mono font-bold text-sm text-[var(--text-primary)] flex-1">{lvl.why ? bandName(lvl) : `$${lvl.price}`}</span>
                           {dist !== null && <span className="text-xs text-[#f87171] font-semibold">+{dist.toFixed(1)}%</span>}
                           <span className="text-[10px] px-1.5 py-0.5 rounded border"
                             style={{ color: tone.text, borderColor: tone.border, background: tone.bg }}>
                             {tier === 'strong' ? '強壓力' : tier === 'weak' ? '弱壓力' : '中壓力'}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
-                            {Array.from({ length: 5 }).map((_, i) => (
+                            {Array.from({ length: lvl.why ? 4 : 5 }).map((_, i) => (
                               <span key={i} className="w-1.5 h-1.5 rounded-full"
                                 style={{ background: i < lvl.strength ? '#f87171' : 'rgba(248,113,113,0.15)' }} />
                             ))}
-                            <span className="text-[10px] text-[var(--text-muted)] ml-1">{lvl.touches}x</span>
+                            {!lvl.why && <span className="text-[10px] text-[var(--text-muted)] ml-1">{lvl.touches}x</span>}
                           </div>
                         </div>
+                        {lvl.why?.length > 0 && <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">{lvl.why.join('、')}</p>}
                         {(score !== null || vol !== null || gaps !== null) && (
                           <div className="mt-1.5 flex items-center gap-1.5 text-[10px]">
                             {score !== null && <span className="px-1.5 py-0.5 rounded border border-[rgba(248,113,113,0.35)] text-[#fca5a5]">score {score}</span>}
@@ -1916,20 +1938,21 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
                         style={{ background: tone.bg, borderColor: tone.border }}>
                         <div className="flex items-center gap-3">
                           <span className="text-[11px] font-bold text-[#34d399] w-5 shrink-0">S{idx + 1}</span>
-                          <span className="font-mono font-bold text-sm text-[var(--text-primary)] flex-1">${lvl.price}</span>
+                          <span className="font-mono font-bold text-sm text-[var(--text-primary)] flex-1">{lvl.why ? bandName(lvl) : `$${lvl.price}`}</span>
                           {dist !== null && <span className="text-xs text-[#34d399] font-semibold">{dist.toFixed(1)}%</span>}
                           <span className="text-[10px] px-1.5 py-0.5 rounded border"
                             style={{ color: tone.text, borderColor: tone.border, background: tone.bg }}>
                             {tier === 'strong' ? '強支撐' : tier === 'weak' ? '弱支撐' : '中支撐'}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
-                            {Array.from({ length: 5 }).map((_, i) => (
+                            {Array.from({ length: lvl.why ? 4 : 5 }).map((_, i) => (
                               <span key={i} className="w-1.5 h-1.5 rounded-full"
                                 style={{ background: i < lvl.strength ? '#34d399' : 'rgba(52,211,153,0.15)' }} />
                             ))}
-                            <span className="text-[10px] text-[var(--text-muted)] ml-1">{lvl.touches}x</span>
+                            {!lvl.why && <span className="text-[10px] text-[var(--text-muted)] ml-1">{lvl.touches}x</span>}
                           </div>
                         </div>
+                        {lvl.why?.length > 0 && <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">{lvl.why.join('、')}</p>}
                         {(score !== null || vol !== null || gaps !== null) && (
                           <div className="mt-1.5 flex items-center gap-1.5 text-[10px]">
                             {score !== null && <span className="px-1.5 py-0.5 rounded border border-[rgba(52,211,153,0.35)] text-[#86efac]">score {score}</span>}
@@ -2075,8 +2098,15 @@ export default function PriceChartPanel({ ticker, chartFirst = false, onAnalytic
               </span>);
             if (activeIndicators.sr && (srData.resistance.length || srData.support.length)) items.push(
               <span key="sr" className="flex items-center gap-1.5">
-                <span className="font-semibold text-[var(--text-secondary)]">水平線</span>
+                <span className="font-semibold text-[var(--text-secondary)]">{zoneBands(srData) ? '支撐壓力' : '水平線'}</span>
                 <span className="text-[#f87171]">紅＝壓力區</span><span className="text-[#34d399]">綠＝支撐區</span>
+              </span>);
+            if (activeIndicators.drawn && confirmedBands(drawn).length) items.push(
+              <span key="drawn" className="flex items-center gap-1.5">
+                <span className="font-semibold text-[var(--text-secondary)]">右側標籤</span>
+                <a href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/video-notes/stock/${drawn.symbol}`} className="text-[var(--accent-cyan)] hover:underline">
+                  {drawn.channel} {drawn.date.slice(5).replace('-', '/')} 影片畫的支撐壓力
+                </a>
               </span>);
             if (activeIndicators.earn && events?.earnings) items.push(
               <span key="earn" className="flex items-center gap-1.5">

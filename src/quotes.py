@@ -20,6 +20,7 @@ backend 的 /api/stocks/prices、個股標頭的 /price、同業比較、DCF、�
 """
 from __future__ import annotations
 
+import re
 import time as _time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -230,6 +231,34 @@ def get_quotes(tickers: list[str], use_cache: bool = True) -> dict[str, dict]:
         for i in range(0, len(missing), CHUNK):
             out.update(_download(missing[i:i + CHUNK], now))
     return out
+
+
+def get_daily(ticker: str, span: str = "1y") -> dict | None:
+    """日 K：{ticker, currency, bars:[{time, open, high, low, close, volume}], adjusted:[還原股利的收盤]}。
+
+    也走 chart 端點。查無此檔回 None；限流、斷線照樣丟例外，呼叫端才分得出「沒有」和「暫時抓不到」。
+    """
+    sym = re.sub(r"\.([A-Z])$", r"-\1", ticker.upper())          # BRK.B 在 Yahoo 是 BRK-B
+    r = requests.get(_CHART_URL.format(_urlquote(sym, safe="")), params={"range": span, "interval": "1d"},
+                     headers=_UA, timeout=20)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    res = ((r.json().get("chart") or {}).get("result") or [None])[0] or {}
+    meta, stamps, ind = res.get("meta") or {}, res.get("timestamp") or [], res.get("indicators") or {}
+    q, adj = (ind.get("quote") or [{}])[0], (ind.get("adjclose") or [{}])[0].get("adjclose") or []
+    tz = ZoneInfo(meta.get("exchangeTimezoneName") or "America/New_York")
+    bars, adjusted = [], []
+    for i, t in enumerate(stamps):
+        o, h, lo, c, v = ((q.get(k) or [None] * len(stamps))[i] for k in ("open", "high", "low", "close", "volume"))
+        if c is None and i == len(stamps) - 1:                  # 當天那根還沒結算，收盤用最新報價
+            c = meta.get("regularMarketPrice")
+        if None in (o, h, lo, c):
+            continue
+        day = datetime.fromtimestamp(t, timezone.utc).astimezone(tz).date().isoformat()
+        bars.append({"time": day, "open": o, "high": max(h, c), "low": min(lo, c), "close": c, "volume": int(v or 0)})
+        adjusted.append(adj[i] if i < len(adj) and adj[i] is not None else c)
+    return {"ticker": ticker.upper(), "currency": meta.get("currency") or "USD", "bars": bars, "adjusted": adjusted} if bars else None
 
 
 def get_price(ticker: str) -> float | None:

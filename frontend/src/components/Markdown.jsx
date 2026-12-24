@@ -281,7 +281,9 @@ function buildComponents(tickers, markHeld, quotes) {
 
 // CommonMark 的 flanking 規則遇到全形標點會失效：「**結論：**現價」的收尾 ** 前面是
 // 「：」後面接中文，不算 closing → 星號原樣露出來。cjk-friendly 放寬這條規則。
-const REMARK = [remarkGfm, remarkCjkFriendly];
+// singleTilde 關掉：同一行有兩個「190~195」時，GFM 會把中間整段當刪除線、吃掉 ~，
+// 數字區間就變成「190195」。真的要刪除線仍可寫 ~~這樣~~。
+const REMARK = [[remarkGfm, { singleTilde: false }], remarkCjkFriendly];
 const REHYPE = [rehypeReportText];
 
 /**
