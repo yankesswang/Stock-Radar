@@ -1,0 +1,7 @@
+[Unit]
+Description=Stock-Radar data & notes sync (export to Google Drive)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Project/Stock-Radar/scripts/sync_export.sh

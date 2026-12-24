@@ -93,9 +93,19 @@ def _parse_duration_sec(raw) -> int:
 
 
 def _catalog_episodes(existing_ids: set[str]) -> list[dict]:
-    """Read-only fallback from digital_KOL's kol.db so un-noted podcast episodes also appear."""
+    """Read-only fallback from digital_KOL's kol.db (or synced catalog.json on remote machines)."""
     if not DIGITAL_KOL_DB.is_file() or not PODCAST_CONFIG.is_file():
-        return []
+        snap = NOTES_DIR / "catalog.json"
+        if not snap.is_file():
+            return []
+        try:
+            cached = json.loads(snap.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [
+            item for item in (cached if isinstance(cached, list) else [])
+            if isinstance(item, dict) and item.get("episode_id") and item["episode_id"] not in existing_ids
+        ]
     try:
         shows = json.loads(PODCAST_CONFIG.read_text(encoding="utf-8")).get("podcasts", [])
     except (OSError, ValueError):

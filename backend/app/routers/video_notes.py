@@ -50,9 +50,19 @@ def _fmt_upload_date(raw: str | None) -> str:
 
 
 def _catalog_videos(existing_ids: set[str]) -> list[dict]:
-    """Read-only fallback from digital_KOL's yt_automation.db so un-noted videos still appear in the library."""
+    """Read-only fallback from digital_KOL's yt_automation.db (or synced catalog.json on remote machines)."""
     if not YT_CATALOG_DB.is_file() or not CHANNELS:
-        return []
+        snap = NOTES_DIR / "catalog.json"
+        if not snap.is_file():
+            return []
+        try:
+            cached = json.loads(snap.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [
+            item for item in (cached if isinstance(cached, list) else [])
+            if isinstance(item, dict) and item.get("video_id") and item["video_id"] not in existing_ids
+        ]
     try:
         con = sqlite3.connect(f"file:{YT_CATALOG_DB}?mode=ro", uri=True, timeout=2.0)
         try:
