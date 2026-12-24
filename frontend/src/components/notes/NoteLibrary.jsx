@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'wouter';
 import './reading.css';
 import { ExternalLink, Search } from 'lucide-react';
@@ -91,12 +91,16 @@ function monthLabel(key) {
     return `${y} 年 ${Number(m)} 月`;
 }
 
-export default function NoteLibrary({ rows, groupLabel, placeholder }) {
-    const [query, setQuery] = useState('');
+export default function NoteLibrary({ rows, groupLabel, placeholder, externalQuery, showGroups = true }) {
+    const [innerQuery, setInnerQuery] = useState('');
     const [group, setGroup] = useState('');
     const [month, setMonth] = useState('');
     const [noteFilter, setNoteFilter] = useState('all');
     const [limit, setLimit] = useState(PAGE);
+    const query = externalQuery !== undefined ? externalQuery : innerQuery;
+    useEffect(() => {
+        if (externalQuery !== undefined) setLimit(PAGE);
+    }, [externalQuery]);
     const hasUnnoted = useMemo(() => rows.some(r => r.hasNote === false), [rows]);
     const notedCount = useMemo(() => rows.filter(r => r.hasNote !== false).length, [rows]);
     const groups = useMemo(() => {
@@ -128,53 +132,61 @@ export default function NoteLibrary({ rows, groupLabel, placeholder }) {
         return [...map];
     }, [visible]);
 
+    const showToolbar = externalQuery === undefined || months.length > 1 || hasUnnoted;
+
     return (
         <div className="library-results space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
-                    <label className="relative block w-full max-w-md flex-1">
-                        <span className="sr-only">搜尋筆記</span>
-                        <Search size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-muted)]" />
-                        <input type="search" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE); }} placeholder={placeholder}
-                            style={{ paddingLeft: '2.5rem' }}
-                            className="min-h-[2.75rem] w-full rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] pr-3 text-[15px] text-[var(--color-ink)]" />
-                    </label>
-                    {months.length > 1 && (
-                        <label className="flex items-center gap-1.5 text-sm text-[var(--color-muted)]">
-                            <span className="sr-only">依月份篩選</span>
-                            <select
-                                value={month}
-                                onChange={e => { setMonth(e.target.value); setLimit(PAGE); }}
-                                className="min-h-[2.75rem] rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-ink)]"
-                            >
-                                <option value="">所有月份（{baseFound.length}）</option>
-                                {months.map(([k, n]) => (
-                                    <option key={k} value={k}>{monthLabel(k)} · {n} 篇</option>
-                                ))}
-                            </select>
-                        </label>
+            {showToolbar && (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+                        {externalQuery === undefined && (
+                            <label className="relative block w-full max-w-md flex-1">
+                                <span className="sr-only">搜尋筆記</span>
+                                <Search size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-muted)]" />
+                                <input type="search" value={innerQuery} onChange={e => { setInnerQuery(e.target.value); setLimit(PAGE); }} placeholder={placeholder}
+                                    style={{ paddingLeft: '2.5rem' }}
+                                    className="min-h-[2.75rem] w-full rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] pr-3 text-[15px] text-[var(--color-ink)]" />
+                            </label>
+                        )}
+                        {months.length > 1 && (
+                            <label className="flex items-center gap-1.5 text-sm text-[var(--color-muted)]">
+                                <span className="sr-only">依月份篩選</span>
+                                <select
+                                    value={month}
+                                    onChange={e => { setMonth(e.target.value); setLimit(PAGE); }}
+                                    className="min-h-[2.5rem] rounded-[var(--radius-control)] border border-[var(--color-rule)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-ink)]"
+                                >
+                                    <option value="">所有月份（{baseFound.length}）</option>
+                                    {months.map(([k, n]) => (
+                                        <option key={k} value={k}>{monthLabel(k)} · {n} 篇</option>
+                                    ))}
+                                </select>
+                            </label>
+                        )}
+                    </div>
+                    {hasUnnoted && (
+                        <Segmented
+                            label="筆記狀態"
+                            value={noteFilter}
+                            onChange={v => { setNoteFilter(v); setLimit(PAGE); }}
+                            options={[
+                                { key: 'all', label: `全部 ${rows.length}` },
+                                { key: 'noted', label: `已有筆記 ${notedCount}` },
+                                { key: 'unnoted', label: `尚無筆記 ${rows.length - notedCount}` },
+                            ]}
+                        />
                     )}
                 </div>
-                {hasUnnoted && (
-                    <Segmented
-                        label="筆記狀態"
-                        value={noteFilter}
-                        onChange={v => { setNoteFilter(v); setLimit(PAGE); }}
-                        options={[
-                            { key: 'all', label: `全部 ${rows.length}` },
-                            { key: 'noted', label: `已有筆記 ${notedCount}` },
-                            { key: 'unnoted', label: `尚無筆記 ${rows.length - notedCount}` },
-                        ]}
-                    />
-                )}
-            </div>
-            <div role="group" aria-label={groupLabel} className="flex gap-2 overflow-x-auto pb-1">
-                {[['', rows.length], ...groups].map(([name, n]) => (
-                    <button key={name} type="button" aria-pressed={group === name} onClick={() => { setGroup(name); setMonth(''); setLimit(PAGE); }} className={chip(group === name)}>
-                        {name || `全部${groupLabel}`}<span className="tabular-nums text-[var(--color-muted)]">{n}</span>
-                    </button>
-                ))}
-            </div>
+            )}
+            {showGroups && groups.length > 0 && (
+                <div role="group" aria-label={groupLabel} className="flex gap-2 overflow-x-auto pb-1">
+                    {[['', rows.length], ...groups].map(([name, n]) => (
+                        <button key={name} type="button" aria-pressed={group === name} onClick={() => { setGroup(name); setMonth(''); setLimit(PAGE); }} className={chip(group === name)}>
+                            {name || `全部${groupLabel}`}<span className="tabular-nums text-[var(--color-muted)]">{n}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
             {sections.length > 0 && (
                 <div className="space-y-7">
                     {sections.map(([key, list]) => (
