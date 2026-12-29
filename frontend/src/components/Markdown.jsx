@@ -37,24 +37,35 @@ function textOf(node) {
 // 在 hast 階段把它們切出來包成 <span class="md-num">，比在 React 端拆 children
 // 安全：走得到每一層，也天然跳過 code/pre/a。
 const SIGN = String.raw`[-+\u2212\uFF0B\uFF0D]?`;
+// 「20-30%」「20%~30%」是一個區間，要整段一起標，不能只標到「-30%」
+const RANGE = String.raw`(?:\d[\d,]*(?:\.\d+)?%?\s?[-~\u2013\u2212\uFF5E]\s?)?`;
 const NUM_SRC = String.raw`(?:US\$|NT\$|\$)\s?` + SIGN + String.raw`\d[\d,]*(?:\.\d+)?[KMB]?|` +
-                SIGN + String.raw`\d[\d,]*(?:\.\d+)?%`;
+                SIGN + RANGE + String.raw`\d[\d,]*(?:\.\d+)?%`;
+// 其餘英數字（OpenAI、2028 年、500 億）不加粗，只留空隙；「GDP4.3%」後面的百分比要留給上面那條
+const WORD_SRC = String.raw`[A-Za-z\d](?:[\w.,+/&'\u2019-]*[A-Za-z\d+])?(?![\w.,]*%)`;
+const HAN = /\p{Script=Han}/u;
 const NUM_SKIP_TAGS = new Set(['code', 'pre', 'a', 'script', 'style']);
 
-function splitNumbers(value) {
-  const re = new RegExp(NUM_SRC, 'g');
+// before / after：這段文字前後緊鄰的字（可能在別的節點裡），貼著中文的那一側才留空隙
+function splitNumbers(value, before = '', after = '') {
+  const re = new RegExp(`(${NUM_SRC})|${WORD_SRC}`, 'g');
   const parts = [];
   let last = 0;
   let m;
   while ((m = re.exec(value)) !== null) {
+    const end = m.index + m[0].length;
+    const className = m[1] ? ['md-num'] : [];
+    if (HAN.test(value[m.index - 1] ?? before)) className.push('md-gap-l');
+    if (HAN.test(value[end] ?? after)) className.push('md-gap-r');
+    if (!className.length) continue;
     if (m.index > last) parts.push({ type: 'text', value: value.slice(last, m.index) });
     parts.push({
       type: 'element',
       tagName: 'span',
-      properties: { className: ['md-num'] },
+      properties: { className },
       children: [{ type: 'text', value: m[0] }],
     });
-    last = m.index + m[0].length;
+    last = end;
   }
   if (!parts.length) return null;
   if (last < value.length) parts.push({ type: 'text', value: value.slice(last) });
@@ -98,15 +109,22 @@ function splitLeadTicker(value) {
   return parts;
 }
 
+const INLINE_TAGS = new Set(['strong', 'em', 'del', 'span']);
+const hastText = (node) => node?.value ?? node?.children?.map(hastText).join('') ?? '';
+
 function rehypeReportText() {
-  const walk = (node) => {
+  const walk = (node, before = '', after = '') => {
     if (!node.children?.length) return;
+    const children = node.children;
     // 條列開頭的代號只認第一個文字節點，掃全文會把 AI／ET／LIVE 全連出去
     const leadHost = node.tagName === 'li' || node.tagName === 'p';
     let out = null;
-    node.children.forEach((child, i) => {
+    children.forEach((child, i) => {
+      const prev = i ? hastText(children[i - 1]).slice(-1) : before;
+      const next = i < children.length - 1 ? hastText(children[i + 1]).slice(0, 1) : after;
       if (child.type === 'element') {
-        if (!NUM_SKIP_TAGS.has(child.tagName)) walk(child);
+        if (INLINE_TAGS.has(child.tagName)) walk(child, prev, next);
+        else if (!NUM_SKIP_TAGS.has(child.tagName)) walk(child);
         if (out) out.push(child);
         return;
       }
@@ -116,7 +134,7 @@ function rehypeReportText() {
         if (!split && node.tagName === 'p' && node.children.length === 1) {
           split = splitBareTickerLine(child.value);
         }
-        if (!split) split = splitNumbers(child.value);
+        if (!split) split = splitNumbers(child.value, prev, next);
       }
       if (split) {
         if (!out) out = node.children.slice(0, i);
