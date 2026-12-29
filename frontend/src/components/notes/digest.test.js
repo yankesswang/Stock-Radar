@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { parseDigest, slugOf, sourceOf } from './digest';
+import { parseDigest, priceChapter, slugOf, sourceOf } from './digest';
 
 const NOTE = `> 📖 來源：Market Viewpoint（2026-12-22）｜[原文](https://x.com/p/a)
 
@@ -42,4 +42,31 @@ test('網址和來源', () => {
     expect(slugOf({ url: 'https://a.substack.com/p/ai-784?x=1' })).toBe('ai-784');
     expect(slugOf({ title: '沒網址' })).toBe('沒網址');
     expect(sourceOf({ url: 'https://mviewpoint.substack.com/p/a' })).toBe('mviewpoint');
+});
+
+test('並列標籤靠齊，分組和佐證仍保留巢狀清單', () => {
+    const note = `## 三、MSI
+- **市場地位**：多年合約
+- **AI 整合**：即時翻譯
+    - **AI 助理限制**：訂閱上限
+    - **戰略意義**：留住客戶
+- **短線策略**：
+    - **進場**：看條件
+    - **停損**：看收盤
+- **研究**：兩個基準
+    - 研究一
+    - 研究二`;
+    const body = parseDigest(note).chapters[0].body;
+    expect(body.split('\n').filter(l => l.startsWith('- '))).toHaveLength(6);
+    expect(body).toContain('\n- **AI 助理限制**：訂閱上限\n- **戰略意義**：留住客戶');
+    expect(body).toContain('\n    - **進場**：看條件\n    - **停損**：看收盤');
+    expect(body).toContain('\n    - 研究一\n    - 研究二');
+});
+
+test('price chart prefers the trade overview and falls back to a legacy strategy or the appendix', () => {
+    const { chapters } = parseDigest('## 一、操作策略\n短線\n## 操作速覽\n表格\n## 風險與疑點\n風險');
+    expect(priceChapter(chapters)).toBe(1);
+    expect(priceChapter(chapters.slice(0, 1))).toBe(0);
+    expect(priceChapter(chapters.slice(2))).toBe(-1);
+    expect(priceChapter([])).toBe(-1);
 });

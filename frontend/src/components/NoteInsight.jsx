@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 // 投資筆記旁邊的「見解」：Stock-Radar 自己查到的資料與看法（後端 src/analysis/note_check.py）。
-// 跟原文筆記分成兩張卡，這裡只放我們查到的，不重複作者的內容。
+// 有明確原文位置的查證跟在段落下方，其他見解留在文末。
 // 順序照讀者要做的判斷排：結論 → 價位走到哪 → 看法 → 圖表 → 作者數字對照 → 全部資料。
 
 const GROUPS = [
@@ -213,9 +213,48 @@ function Surprises({ rows }) {
 
 // ── 看法、作者數字對照、全部資料 ─────────────────────────────────────────────
 
-function Findings({ data }) {
+function findingSource(data) {
     const source = Object.fromEntries((data.facts || []).map(f => [f.id, f.source]));
-    const from = (refs) => [...new Set(refs.flatMap(r => (source[r] || (r.startsWith('C') ? '筆記數字對照' : '作者價位')).split('，')))].join('、');
+    return (refs) => [...new Set(refs.flatMap(r => (source[r] || (r.startsWith('C') ? '筆記數字對照' : '作者價位')).split('，')))].join('、');
+}
+
+export function ParagraphInsight({ data, date }) {
+    const from = findingSource(data);
+    const finding = (f, i) => (
+        <div key={i} className="mb-2 last:mb-0">
+            <div className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
+                <b className="text-[var(--accent-cyan-text)]">Stock-Radar · {data.ticker}</b>
+                <span className="font-semibold" style={{ color: GROUPS.find(g => g.type === f.type)?.color }}>{f.type}</span>
+                <span className="text-xs text-[var(--color-muted)]">{date} · {from(f.refs)}</span>
+            </div>
+            <p className="mt-1">{f.text}</p>
+        </div>
+    );
+    return (
+        <aside aria-label={data.ticker + ' 段落查證'} className="paragraph-insight">
+            {data.findings.slice(0, 1).map(finding)}
+            {data.findings.length > 1 && (
+                <details>
+                    <summary className="cursor-pointer text-[13px] font-semibold text-[var(--accent-cyan-text)]">
+                        其他 {data.findings.length - 1} 則 {data.ticker} 補充
+                    </summary>
+                    {data.findings.slice(1).map(finding)}
+                </details>
+            )}
+            {data.claims.length > 0 && (
+                <details open={data.claims.some(c => ['mismatch', 'unit'].includes(c.verdict))}>
+                    <summary className="cursor-pointer text-[13px] font-semibold text-[var(--accent-cyan-text)]">
+                        Stock-Radar · {data.ticker} 數字對照（{data.claims.length}）
+                    </summary>
+                    <div className="mt-2"><Claims claims={data.claims} /></div>
+                </details>
+            )}
+        </aside>
+    );
+}
+
+function Findings({ data }) {
+    const from = findingSource(data);
     return GROUPS.map(g => {
         const rows = data.findings.filter(f => f.type === g.type);
         return rows.length > 0 && (

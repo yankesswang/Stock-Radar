@@ -27,12 +27,27 @@ function splitTldr(text) {
     return { lead: main >= 0 ? done[main][1] : '', extras: done.filter((_, i) => i !== main).map(([label, body]) => [label || '補充', body]) };
 }
 
+// 同一組「粗體標籤＋說明」偶爾被模型縮排。只有標籤、沒有說明的父項仍保留分組。
+function alignLabels(lines) {
+    const labeled = /^- \*\*[^*]+\*\*[：:]\s*\S/;
+    let peer = false;
+    let fence = false;
+    return lines.map(line => {
+        if (/^\s*```/.test(line)) fence = !fence;
+        if (fence) return line;
+        if (peer && /^ {2,4}- /.test(line) && labeled.test(line.trimStart())) return line.trimStart();
+        if (line.trim()) peer = labeled.test(line);
+        return line;
+    });
+}
+
 export function parseDigest(content) {
     const { source, date, body } = splitSource(content);
     const [intro, ...rest] = `\n${body}`.split(/\n## +/);
     const all = rest.map(part => {
         const [title, ...lines] = part.split('\n');
-        const text = lines.join('\n').replace(/\n-{3,}\s*$/, '').trim();
+        const prose = /^TL;?DR/i.test(title) ? lines : alignLabels(lines);
+        const text = prose.join('\n').replace(/\n-{3,}\s*$/, '').trim();
         return { title: plainTitle(title), body: text, outline: [...text.matchAll(/^### +(?:\d+-\d+\s+)?(.+)$/gm)].map(m => m[1].trim()) };
     });
     const at = all.findIndex(c => /^TL;?DR/i.test(c.title));
@@ -44,3 +59,9 @@ export function parseDigest(content) {
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, '').replace(/\.(substack\.com|com)$/, ''); } catch { return '電子報'; } };
 export const sourceOf = (item) => item.source || hostOf(item.url);
 export const slugOf = (item) => (item.url || '').split(/[?#]/)[0].split('/').filter(Boolean).pop() || item.title;
+
+// Older digests sometimes put the trade setup under a longer heading.
+export function priceChapter(chapters) {
+    const overview = chapters.findIndex(c => /操作速覽/.test(c.title));
+    return overview >= 0 ? overview : chapters.findIndex(c => /操作建議|操作策略|交易計畫/.test(c.title));
+}
