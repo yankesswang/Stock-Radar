@@ -1,0 +1,135 @@
+/* 筆記庫：版面參考 Paper Atlas 論文庫，顏色走 StockRadar 自己的 token */
+.note-library { color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.note-library button { cursor: pointer; }
+.note-library ul { list-style: none; margin: 0; padding: 0; }
+.note-library :is(h2, h3) { font-family: inherit; letter-spacing: normal; }
+
+/* 工具列 */
+.nl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; }
+.nl-seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; background: var(--color-paper-2); border: 1px solid var(--color-rule); border-radius: 8px; }
+.nl-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 6px; font-size: 14px; font-weight: 500; color: var(--color-muted); white-space: nowrap; }
+.nl-seg button:hover { color: var(--color-ink); }
+.nl-seg button[aria-pressed=true] { background: var(--color-surface); color: var(--color-ink); font-weight: 600; box-shadow: 0 1px 3px rgb(20 45 80 / 12%); }
+:root[data-theme="dark"] .nl-seg button[aria-pressed=true] { background: var(--color-accent-soft); }
+.nl-seg button span { font-size: 13px; font-weight: 400; color: var(--color-muted); }
+.nl-view button { padding: 0 9px; }
+.nl-search { position: relative; flex: 1 1 220px; min-width: 0; }
+.nl-search > svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
+.nl-search input, .nl-bar select, .nl-filter { height: 42px; border: 1px solid var(--color-rule); border-radius: 8px; background: var(--color-surface); color: var(--color-ink); font-size: 15px; }
+.nl-search input { width: 100%; padding: 0 12px 0 38px; }
+.nl-bar select { padding: 0 12px; }
+.nl-filter { display: none; width: 42px; place-items: center; }
+.nl-filter.is-board { display: grid; }
+.nl-filter[aria-expanded=true] { border-color: var(--color-accent); color: var(--accent-cyan-text); }
+.nl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 14px; }
+.nl-chips button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px; font-size: 13px; border-radius: 6px; background: var(--color-accent-soft); color: var(--accent-cyan-text); overflow-wrap: anywhere; text-align: left; }
+
+/* 左側分類 */
+.nl-split { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; align-items: start; }
+.nl-side { position: sticky; top: calc(var(--nav-height, 64px) + 1rem); max-height: calc(100dvh - var(--nav-height, 64px) - 2rem); overflow-y: auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: 1px; }
+.nl-group { display: flex; flex-direction: column; gap: 1px; padding-top: 18px; }
+.nl-group-head { padding: 0 8px 4px; font-size: 13px; font-weight: 600; color: var(--color-muted); }
+.nl-opt { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 8px; border-radius: 8px; font-size: 15px; color: var(--color-ink-2); text-align: left; }
+.nl-opt:hover { background: var(--color-paper-2); color: var(--color-ink); }
+.nl-opt[aria-pressed=true] { background: var(--color-accent-soft); color: var(--accent-cyan-text); font-weight: 600; }
+.nl-opt svg { flex: none; }
+.nl-opt .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nl-opt .cnt { font-size: 13px; font-weight: 400; color: var(--color-muted); }
+.nl-more, .nl-side-link { display: flex; align-items: center; gap: 2px; padding: 6px 8px; font-size: 13px; color: var(--accent-cyan-text); text-align: left; }
+.nl-side-link { margin-top: 14px; }
+.nl-more:hover, .nl-side-link:hover, .nl-next:hover { text-decoration: underline; }
+
+/* 列表：一整塊面板，用細線分隔 */
+.nl-list { background: var(--color-surface); border: 1px solid var(--color-rule); border-radius: 12px; overflow: hidden; }
+.nl-item { position: relative; display: flex; align-items: flex-start; gap: 16px; padding: 16px 20px; transition: background .15s; }
+.nl-item + .nl-item { border-top: 1px solid var(--color-rule); }
+.nl-item:hover { background: var(--color-paper-2); }
+.nl-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note-library h3 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.45; }
+.nl-title { color: var(--color-ink); transition: color .15s; }
+.nl-title::after { content: ""; position: absolute; inset: 0; }
+.nl-title svg { display: inline; margin-left: 6px; vertical-align: -1px; color: var(--color-muted); }
+:is(.nl-item, .nl-card):hover .nl-title { color: var(--accent-cyan-text); }
+.nl-title:focus-visible { outline: none; }
+:is(.nl-item, .nl-card):has(.nl-title:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.is-unnoted .nl-title { color: var(--color-ink-2); font-weight: 500; }
+.nl-summary { margin: 4px 0 0; font-size: 15px; line-height: 1.6; color: var(--color-ink-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nl-meta { display: flex; flex-wrap: wrap; margin-top: 6px; font-size: 13.5px; color: var(--color-muted); }
+.nl-meta > :not(:last-child)::after { content: "·"; margin: 0 6px; }
+.nl-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; color: var(--color-muted); }
+.nl-tags button { position: relative; z-index: 1; padding: 2px 8px; border-radius: 6px; background: var(--color-paper-2); color: var(--color-ink-2); font-weight: 500; }
+.nl-item:hover .nl-tags button { background: var(--color-paper-3); }
+.nl-tags button:hover { color: var(--accent-cyan-text); }
+
+/* 已讀：整張淡綠底、標題退後，跟 Paper Atlas 一致 */
+.nl-item.is-read, .nl-card.is-read { background: color-mix(in srgb, var(--color-positive) 9%, var(--color-surface)); }
+.nl-item.is-read:hover { background: color-mix(in srgb, var(--color-positive) 14%, var(--color-surface)); }
+.nl-card.is-read { border-color: color-mix(in srgb, var(--color-positive) 32%, var(--color-rule)); }
+.is-read .nl-title { color: var(--color-ink-2); font-weight: 500; }
+.nl-status svg.read, .read-toggle.is-on svg { color: var(--color-positive); }
+.read-toggle { position: relative; z-index: 1; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 36px; height: 36px; border-radius: 8px; color: var(--color-muted); cursor: pointer; font-size: 13px; font-weight: 500; }
+.read-toggle:hover { color: var(--color-positive); background: color-mix(in srgb, var(--color-positive) 12%, transparent); }
+.nl-item .read-toggle { margin: -6px -8px 0 0; }
+.nl-foot .read-toggle { margin: -8px -8px -8px 0; }
+.reader-tools .read-toggle { padding: 0 10px; border: 1px solid var(--color-rule); }
+.nl-alert { margin: 0 0 12px; font-size: 14px; color: var(--color-negative); }
+
+/* 縮圖 */
+.nl-thumb { position: relative; flex: none; display: grid; place-items: center; overflow: hidden; background: var(--color-paper-2); color: var(--color-muted); }
+.nl-thumb > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* 刊物封面是方形標誌，完整顯示、不裁切 */
+.nl-thumb > img.is-source { object-fit: contain; padding: 8px; }
+.nl-thumb > span { justify-content: center; text-align: center; }
+.nl-item .nl-thumb { width: 128px; height: 80px; border: 1px solid var(--color-rule); border-radius: 8px; }
+.nl-item .nl-thumb > span { padding: 4px; gap: 4px; font-size: 12px; line-height: 1.3; }
+
+/* 卡片與看板 */
+.nl-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(320px, 1fr); gap: 16px; align-items: start; overflow-x: auto; padding-bottom: 12px; }
+.nl-col { min-width: 0; padding: 12px; background: var(--color-paper-2); border-radius: 12px; }
+.nl-col > header { display: flex; align-items: center; gap: 8px; min-height: 28px; margin-bottom: 10px; padding: 0 4px; font-size: 14px; color: var(--color-muted); }
+.nl-col h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--color-ink); }
+.nl-col > header button { margin-left: auto; font-size: 13px; color: var(--accent-cyan-text); }
+.note-library .nl-col ul { display: grid; gap: 12px; }
+.note-library .nl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 16px; }
+.nl-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: var(--color-surface); border: 1px solid var(--color-rule); border-radius: 12px; transition: border-color .15s, box-shadow .15s; }
+.nl-card:hover { border-color: var(--color-rule-strong); box-shadow: 0 3px 12px rgb(20 45 80 / 8%); }
+.nl-card .nl-thumb { aspect-ratio: 16 / 9; border-bottom: 1px solid var(--color-rule); }
+.nl-card .nl-body { display: flex; flex-direction: column; padding: 12px 14px; }
+.nl-source { margin: 0 0 2px; font-size: 13.5px; color: var(--color-muted); }
+.nl-card h3 { font-size: 16px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nl-card .nl-summary { font-size: 14px; }
+.nl-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; font-size: 13px; color: var(--color-muted); }
+
+.nl-foot > span { flex: 1; min-width: 0; text-align: right; }
+
+.nl-next { width: 100%; min-height: 48px; font-size: 14px; color: var(--accent-cyan-text); }
+.nl-empty { padding: 48px 16px; text-align: center; color: var(--color-muted); }
+.nl-empty button { margin-top: 10px; color: var(--accent-cyan-text); text-decoration: underline; }
+
+@media (min-width: 901px) {
+  /* 看板本身就按類型分欄，側欄要用再展開 */
+  .nl-split.is-board:not(.show-side) { grid-template-columns: minmax(0, 1fr); }
+  .nl-split.is-board:not(.show-side) .nl-side { display: none; }
+}
+@media (max-width: 900px) {
+  .nl-split { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .nl-filter { display: grid; }
+  .nl-side { display: none; position: static; max-height: none; padding: 8px 12px 12px; background: var(--color-surface); border: 1px solid var(--color-rule); border-radius: 12px; }
+  .show-side .nl-side { display: flex; }
+}
+@media (max-width: 640px) {
+  .nl-bar { gap: 8px; margin-bottom: 16px; }
+  .nl-status { width: 100%; }
+  .nl-status button { flex: 1; padding: 0 4px; }
+  .nl-search { flex-basis: 100%; }
+  .nl-bar select { flex: 1; }
+  .nl-item { gap: 12px; padding: 14px; }
+  .nl-item .nl-thumb { width: 84px; height: 56px; }
+  .nl-item .nl-thumb > span { font-size: 0; gap: 0; }
+  .note-library h3 { font-size: 16px; }
+  .nl-board { grid-auto-columns: 84%; }
+}
+@media (pointer: coarse) {
+  .nl-opt { min-height: 44px; }
+  .read-toggle { min-width: 44px; height: 44px; }
+}

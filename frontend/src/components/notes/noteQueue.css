@@ -1,0 +1,48 @@
+.note-queue {
+  margin: 0 0 1rem;
+  border: 1px solid var(--color-rule);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.note-queue button, .note-queue select { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--radius-control); color: inherit; background: var(--color-surface); cursor: pointer; white-space: nowrap; }
+.note-queue button:hover, .note-queue [aria-pressed=true] { background: var(--color-accent-soft); color: var(--color-accent-hover); }
+.note-queue button:disabled { opacity: .6; cursor: wait; }
+.nq-top, .nq-toolbar, .nq-summary { display: flex; align-items: center; gap: 12px; }
+.nq-top { padding: 5px 8px; gap: 4px; }
+.nq-top button:first-child { flex: 1; font-size: 14px; font-weight: 600; min-height: 38px; gap: 9px; }
+.nq-top strong { color: var(--color-accent-hover); font-size: 13px; margin-right: auto; }
+.nq-summary, .nq-task small, .nq-task div, .note-queue footer { font-size: 12px; color: var(--color-muted); font-weight: 400; }
+.nq-toolbar { padding: 10px 14px; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--color-rule); }
+.nq-toolbar div { display: flex; gap: 4px; flex-wrap: wrap; }
+.nq-toolbar select, .note-queue li button { border: 1px solid var(--color-rule); }
+.note-queue ul { list-style: none; padding: 0; margin: 0; max-height: min(52vh, 520px); overflow: auto; overscroll-behavior: contain; }
+.note-queue li { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 14px; padding: 13px 18px; align-items: center; border-top: 1px solid var(--color-rule); }
+.nq-task { overflow-wrap: anywhere; }
+.nq-task h3 { font-size: 14px; font-weight: 600; line-height: 1.45; margin: 2px 0; }
+/* 連結撐滿整列，點哪裡都能進筆記；重試／取消鈕疊在上面 */
+.note-queue li { position: relative; }
+.note-queue li button { position: relative; z-index: 1; }
+.nq-task h3 a { color: inherit; }
+.nq-task h3 a::after { content: ''; position: absolute; inset: 0; }
+.note-queue li:has(h3 a):hover { background: var(--color-accent-soft); }
+.note-queue li:hover h3 a { color: var(--color-accent-hover); text-decoration: underline; }
+.nq-task h3 a:focus-visible { outline: none; }
+.nq-task h3 a:focus-visible::after { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.nq-badge { padding: 4px 7px; background: var(--color-accent-soft); border-radius: 5px; color: var(--color-accent-hover); font-size: 12px; }
+.note-queue [data-state=failed] { color: var(--color-negative); }
+.note-queue [data-state=retrying], .note-queue [role=alert] { color: var(--color-warning); }
+.note-queue [data-state=running], .note-queue [data-state=done] { color: var(--color-positive); }
+.nq-badge[data-state=failed] { background: var(--color-negative-soft); }
+.nq-badge[data-state=retrying] { background: var(--color-warning-soft); }
+.nq-badge:is([data-state=running],[data-state=done]) { background: var(--color-positive-soft); }
+.note-queue p, .note-queue footer { padding: 9px 18px; border-top: 1px solid var(--color-rule); }
+.note-queue .nq-empty { display: block; text-align: center; padding: 30px 10px; }
+@media (max-width: 760px) {
+  .nq-summary { display: none; }
+  .note-queue li { padding: 12px; gap: 8px; align-items: start; }
+  .nq-toolbar { gap: 6px; padding: 8px; }
+  .note-queue li button { padding: 6px; }
+}

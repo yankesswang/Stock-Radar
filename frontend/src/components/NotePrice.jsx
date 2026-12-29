@@ -5,7 +5,7 @@ import axios from '../lib/apiClient';
 import Theme from '../theme';
 import { confirmedTriggers, drawBands, INDEXES } from './priceBands';
 
-// 筆記上方的走勢圖：這篇講的每一檔都能切，標出發文那天和作者的進出場價，
+// 筆記的走勢圖：這篇講的每一檔都能切，標出發文那天和作者的進出場價，
 // 並連到個股的基本面頁。沒查證過的筆記也有圖，只是沒有作者價位線。
 
 const RANGES = [['1 個月', 21], ['3 個月', 63], ['6 個月', 126], ['1 年', 260]];

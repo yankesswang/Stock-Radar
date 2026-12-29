@@ -1,5 +1,6 @@
 import { Link } from 'wouter';
 import Markdown from '../Markdown';
+import BriefVersion from './BriefVersion';
 
 // 影片筆記最上面的「30 秒看懂」：盤勢 → 講者結論 → 影片重點 → 個股看法 → 接下來盯什麼。
 // 沒有盤勢的影片（訪談、專題）和還沒重新整理的舊筆記，就只有結論和重點。
@@ -31,7 +32,7 @@ export default function BriefCard({ note, stockHref = (t) => `/video-notes/stock
         <div className="overflow-hidden rounded-2xl border border-l-4 border-[var(--color-rule)] border-l-[var(--color-accent)] bg-[var(--color-surface)]">
             <div className="space-y-3 px-5 py-5 sm:px-8 sm:py-7">
                 <h2 className="flex flex-wrap items-center gap-2.5 text-sm font-bold text-[var(--accent-cyan-text)]">
-                    30 秒看懂{market.stance && <span className="inline-flex items-center gap-1.5 font-normal text-[var(--color-muted)]">講者對大盤 <View>{market.stance}</View></span>}
+                    30 秒看懂<BriefVersion value={note.brief_version} />{market.stance && <span className="inline-flex items-center gap-1.5 font-normal text-[var(--color-muted)]">講者對大盤 <View>{market.stance}</View></span>}
                 </h2>
                 {tldr['核心主張'] && <div className="note-lead"><Markdown tickers={tickers}>{tldr['核心主張']}</Markdown></div>}
             </div>

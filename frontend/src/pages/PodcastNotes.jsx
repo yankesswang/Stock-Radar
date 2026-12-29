@@ -3,6 +3,7 @@ import { CalendarClock, Check, ChevronDown, ChevronUp, Copy, ExternalLink, FileT
 import axios from '../lib/apiClient';
 import Markdown from '../components/Markdown';
 import NotePrice from '../components/NotePrice';
+import { podcastReadKey } from '../components/notes/noteReads';
 import NoteLibrary, { LibraryHead } from '../components/notes/NoteLibrary';
 import BriefCard from '../components/notes/BriefCard';
 import NoteReader, { ChapterCard, NoteCard, NoteChip } from '../components/notes/NoteReader';
@@ -346,7 +347,7 @@ function PodcastNote({ note }) {
     const dur = formatDuration(note.duration_sec);
 
     return (
-        <NoteReader
+        <NoteReader readKey={podcastReadKey(note.episode_id)}
             back={{ href: '/podcast-notes', label: 'Podcast 筆記' }}
             crumb={note.channel}
             title={shortTitle(note.title)}
@@ -399,6 +400,8 @@ function Library() {
             title: shortTitle(n.title),
             summary: (n.summary || '').replace(/\*\*/g, ''),
             cover: <Cover name={n.channel} src={n.artwork} />,
+            brief: n.brief_version,
+            readKey: podcastReadKey(n.episode_id),
             group: n.channel,
             topic: n.topic?.split(' / ').slice(1).join('、') || n.topic,
             tickers: n.tickers,

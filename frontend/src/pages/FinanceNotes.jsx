@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useSearch } from 'wouter';
 import { ExternalLink } from 'lucide-react';
 import axios from '../lib/apiClient';
 import Markdown from '../components/Markdown';
-import NoteInsight from '../components/NoteInsight';
+import { annotate } from '../components/notes/annotations';
+import NoteInsight, { ParagraphInsight } from '../components/NoteInsight';
 import NotePrice from '../components/NotePrice';
+import NoteCover from '../components/notes/NoteCover';
+import { financeReadKey } from '../components/notes/noteReads';
 import NoteLibrary, { LibraryHead } from '../components/notes/NoteLibrary';
 import NoteReader, { ChapterCard, NoteCard, NoteChip, TldrCard } from '../components/notes/NoteReader';
-import { parseDigest, slugOf, sourceOf } from '../components/notes/digest';
+import { parseDigest, priceChapter, slugOf, sourceOf } from '../components/notes/digest';
 
 // 投資筆記 —— finance digest（Substack 電子報 → 整理筆記）的全文閱讀頁。
 //
@@ -22,19 +25,6 @@ const LINK = 'text-[var(--accent-cyan-text)] hover:underline';
 const Message = ({ children, alert }) => (
     <p role={alert ? 'alert' : 'status'} className={`card py-12 text-center ${alert ? 'text-[var(--accent-danger)]' : 'text-[var(--text-muted)]'}`}>{children}</p>
 );
-
-function Cover({ name, src }) {
-    const [failedSrc, setFailedSrc] = useState(null);
-    if (src && src !== failedSrc) {
-        return <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer"
-            className="h-full w-full object-cover" onError={() => setFailedSrc(src)} />;
-    }
-    return (
-        <span className="grid h-full w-full place-items-center bg-[var(--color-accent-soft)] px-1.5 text-center text-[11px] font-bold leading-tight text-[var(--accent-cyan-text)]">
-            <span className="line-clamp-2">{name}</span>
-        </span>
-    );
-}
 
 function Library() {
     const [items, setItems] = useState(null);
@@ -57,7 +47,8 @@ function Library() {
             hasNote: n.has_note !== false,
             title: n.title,
             summary: n.tldr ? parseDigest(`## TL;DR\n${n.tldr}`).tldr.lead.replace(/\*\*/g, '') : '',
-            cover: <Cover name={source} src={n.cover_url} />,
+            cover: <NoteCover src={n.cover_url} fallback={n.source_cover_url} name={source} />,
+            readKey: financeReadKey(n),
             group: source,
             topic: n.sector,
             tickers: n.tickers,
@@ -81,27 +72,42 @@ function DigestNote({ item, date }) {
     const source = note.source || sourceOf(item);
     const written = note.date || check?.note_date || date;
     const { lead, extras } = note.tldr;
+    const { parts, appendix } = useMemo(() => annotate(note.chapters, check), [note, check]);
+    const summary = <TldrCard tickers={tickers} lead={lead} extras={extras} />;
+    const checked = check?.generated_at && new Date(check.generated_at).toLocaleDateString('zh-TW');
+    const priceAt = priceChapter(note.chapters);
+    const price = tickers.length > 0 && <NotePrice tickers={tickers} noteDate={written} check={check} />;
     const sections = [
-        (lead || extras.length > 0) && { id: 'tldr', label: '核心摘要', body: () => <TldrCard tickers={tickers} lead={lead} extras={extras} /> },
-        tickers.length > 0 && { id: 'price', label: '股價走勢', body: () => <NotePrice tickers={tickers} noteDate={written} check={check} /> },
-        { id: 'insight', label: '見解：Stock-Radar 查證', body: () => (
-            <NoteCard flush title="見解">
-                {check && <p className="px-5 text-[13px] text-[var(--color-muted)] sm:px-7">Stock-Radar 查證，{new Date(check.generated_at).toLocaleDateString('zh-TW')}</p>}
-                <NoteInsight check={check} />
-            </NoteCard>
-        ) },
+        (lead || extras.length > 0) && { id: 'tldr', label: '核心摘要', body: () => note.chapters.length ? (
+            <details className="pt-4">
+                <summary className="cursor-pointer text-sm font-semibold text-[var(--accent-cyan-text)]">筆記摘要</summary>
+                {summary}
+            </details>
+        ) : summary },
         ...note.chapters.map((c, i) => ({
             id: `ch-${i + 1}`, label: c.title, chapter: true,
-            body: (skim) => (
+            body: () => (
                 <ChapterCard number={i + 1} title={c.title} tickers={tickers}>
-                    {skim ? c.outline.length > 0 && <Markdown tickers={tickers}>{c.outline.map(x => `- ${x}`).join('\n')}</Markdown>
-                        : c.body && <Markdown tickers={tickers}>{c.body}</Markdown>}
+                    {parts[i].map(({ text, notes }, j) => (
+                        <Fragment key={j}>
+                            <Markdown tickers={tickers}>{text}</Markdown>
+                            {notes.map(data => <ParagraphInsight key={data.ticker} data={data} date={checked} />)}
+                        </Fragment>
+                    ))}
+                    {price && priceAt === i && <div id="price" className="mt-5 min-w-0">{price}</div>}
                 </ChapterCard>
             ),
         })),
+        { id: 'insight', label: '其他補充與查證資料', body: () => (
+            <NoteCard flush title="其他補充與查證資料">
+                {checked && <p className="px-5 text-[13px] text-[var(--color-muted)] sm:px-7">Stock-Radar 查證，{checked}</p>}
+                <NoteInsight check={appendix} />
+            </NoteCard>
+        ) },
+        price && priceAt < 0 && { id: 'price', label: '股價走勢', body: () => price },
     ].filter(Boolean);
     return (
-        <NoteReader
+        <NoteReader readKey={financeReadKey(item)}
             back={{ href: '/finance-digest', label: '投資筆記' }} crumb={source} title={item.title} subtitle={item.sector} sections={sections}
             cover={item.cover_url && <img src={item.cover_url} alt="" referrerPolicy="no-referrer" onError={e => { e.currentTarget.hidden = true; }} />}
             meta={<>

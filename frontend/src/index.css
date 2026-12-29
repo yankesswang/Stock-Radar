@@ -21,6 +21,11 @@
 ───────────────────────────────────────────────────────────────────────────── */
 
 :root {
+  /* 筆記螢光筆 */
+  --mark-yellow: #ffe97a;
+  --mark-green: #b9f0c0;
+  --mark-pink: #ffc9dc;
+
   --bg-primary: #ffffff;
   --bg-secondary: #f7f8fa;
   --bg-tertiary: #eef0f3;
@@ -1114,6 +1119,7 @@
   font-weight: 700;
   letter-spacing: 0.01em;
   text-decoration: none;
+  white-space: nowrap;
 }
 a.md-ticker:hover { background: rgba(0, 82, 255, 0.18); text-decoration: none; }
 
@@ -1228,6 +1234,10 @@ a.md-ticker:hover { background: rgba(0, 82, 255, 0.18); text-decoration: none; }
 ───────────────────────────────────────────────────────────────────────────── */
 :root[data-theme="dark"] {
   color-scheme: dark;
+
+  --mark-yellow: #66560f;
+  --mark-green: #1f5a34;
+  --mark-pink: #6e2c49;
 
   --bg-primary: #0a0b0d;
   --bg-secondary: #141518;

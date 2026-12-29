@@ -4,8 +4,10 @@ import { CalendarClock, ExternalLink, Images, Lightbulb, ShieldAlert, Table2 } f
 import axios from '../lib/apiClient';
 import Markdown from '../components/Markdown';
 import NotePrice from '../components/NotePrice';
+import { videoReadKey } from '../components/notes/noteReads';
 import NoteLibrary, { LibraryHead, Segmented } from '../components/notes/NoteLibrary';
 import BriefCard from '../components/notes/BriefCard';
+import { VideoCover } from '../components/notes/NoteCover';
 import NoteReader, { ChapterCard, Gallery, NoteCard, NoteChip } from '../components/notes/NoteReader';
 import { bandName, confirmedBands, GRADES } from '../components/priceBands';
 
@@ -47,13 +49,11 @@ function Rows({ rows }) {
 
 const seconds = (stamp) => stamp.split(':').reduce((total, part) => total * 60 + Number(part), 0);
 
-const thumbnail = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
-const Cover = ({ id }) => <img src={thumbnail(id)} alt="" loading="lazy" className="aspect-video h-full w-full object-cover" />;
-
 function VideoNote({ note }) {
     const { sections = [], tickers } = note;
     const at = (s) => `${note.url}&t=${s}s`;
-    const picture = (image) => ({ src: `${API}/${note.video_id}/images/${image.file}`, caption: image.caption, time: image.time, href: at(image.seconds) });
+    const picture = (image) => ({ src: `${API}/${note.video_id}/images/${image.file}`, caption: image.caption, time: image.time, href: at(image.seconds),
+        observations: image.observations, explanation: image.explanation, embed: `https://www.youtube-nocookie.com/embed/${note.video_id}?start=${image.seconds}&autoplay=1&playsinline=1` });
     const charts = sections.flatMap(s => s.images || []).map(picture);
     const drawn = note.chart_levels || [];
     const priced = [...new Set([...drawn.map(s => s.symbol), ...(tickers || [])])];
@@ -83,7 +83,7 @@ function VideoNote({ note }) {
         priced.length > 0 && { id: 'price', label: drawn.length ? '線圖與支撐壓力' : '股價走勢', body: () => (
             <NotePrice tickers={priced} noteDate={note.date} drawn={drawn} />
         ) },
-        charts.length > 0 && { id: 'charts', label: `影片圖表（${charts.length}）`, body: () => <NoteCard title={`影片圖表（${charts.length}）`} icon={Images}><Gallery images={charts} /></NoteCard> },
+        charts.length > 0 && { id: 'charts', label: `原片畫面與解讀（${charts.length}）`, body: () => <NoteCard title={`原片畫面與解讀（${charts.length}）`} icon={Images}><Gallery images={charts} /></NoteCard> },
         note.overview && { id: 'overview', label: '一圖看懂總覽', body: () => (
             <NoteCard title="一圖看懂"><Gallery images={[{ src: `${API}/${note.video_id}/images/${note.overview}`, caption: '整支影片的重點總覽' }]} /></NoteCard>
         ) },
@@ -101,9 +101,9 @@ function VideoNote({ note }) {
     ].filter(Boolean);
 
     return (
-        <NoteReader
+        <NoteReader readKey={videoReadKey(note.video_id)}
             back={{ href: '/video-notes', label: '影片筆記' }} crumb={note.channel} title={shortTitle(note.title)} subtitle={note.topic} sections={all}
-            cover={<a href={note.url} target="_blank" rel="noreferrer" aria-label="觀看原片" className="block"><Cover id={note.video_id} /></a>}
+            cover={<a href={note.url} target="_blank" rel="noreferrer" aria-label="觀看原片" className="block"><VideoCover id={note.video_id} /></a>}
             meta={<>
                 <span>{sections.length} 個章節</span>{charts.length > 0 && <span>{charts.length} 張重點畫面</span>}<span>{note.date}</span>
                 <a href={note.url} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 ${LINK}`}>YouTube 原片 <ExternalLink size={13} aria-hidden="true" /></a>
@@ -159,7 +159,7 @@ function OneStock({ ticker }) {
         <NoteReader
             back={{ href: '/video-notes?view=stocks', label: '個股價位' }} crumb={ticker} title={ticker} sections={all}
             subtitle={`${mentions.length} 支影片談過這檔`}
-            cover={levels && <Link href={`/video-notes/${levels.video_id}`} className="block"><Cover id={levels.video_id} /></Link>}
+            cover={levels && <Link href={`/video-notes/${levels.video_id}`} className="block"><VideoCover id={levels.video_id} /></Link>}
             coverNote={levels ? <>價位取自 <Link href={`/video-notes/${levels.video_id}`} className={LINK}>{levels.channel}，{levels.date}</Link></> : '還沒有影片畫過這檔的價位'}
             meta={<>
                 {levels && <span>價位來自 {levels.date} 的影片</span>}
@@ -233,11 +233,13 @@ function Home() {
             hasNote: !unnoted,
             title: shortTitle(n.title),
             summary: (n.summary || '').replace(/\*\*/g, ''),
-            cover: <Cover id={n.video_id} />,
+            cover: <VideoCover id={n.video_id} />,
+            readKey: videoReadKey(n.video_id),
             group: n.channel,
             topic: n.topic?.split(' / ').slice(1).join('、') || n.topic,
             tickers: n.tickers,
             date: n.date,
+            brief: n.brief_version,
         };
     }), [data]);
     return (

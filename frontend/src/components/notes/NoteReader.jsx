@@ -3,6 +3,9 @@ import { Link } from 'wouter';
 import { ArrowLeft, ChevronLeft, ChevronRight, List, Play, X } from 'lucide-react';
 import Markdown from '../Markdown';
 import { Segmented } from './NoteLibrary';
+import ReadToggle from './ReadToggle';
+import Highlighter from './Highlighter';
+import { useNoteReads } from './noteReads';
 
 // 桌機右側固定目錄，窄螢幕改為可收合目錄。
 
@@ -14,11 +17,13 @@ const load = (key, allowed, fallback) => {
 const save = (key, value) => { try { localStorage.setItem(key, value); } catch { /* 無痕模式存不了就算了 */ } };
 
 /** sections：[{ id, label, time?, chapter?, body: (skim) => node }]，沒有內容的不要放進來 */
-export default function NoteReader({ back, crumb, cover, coverNote, meta, title, subtitle, chips, sections }) {
+export default function NoteReader({ back, crumb, cover, coverNote, meta, title, subtitle, chips, sections, readKey }) {
+    const { ready, reads, failed, toggle } = useNoteReads();
     const [size, setSize] = useState(() => load('note-size', Object.keys(SIZES), 'm'));
     const [active, setActive] = useState(sections[0]?.id);
     const progress = useRef(null);
     const mobileIndex = useRef(null);
+    const article = useRef(null);
     useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, [title]);
     const ids = sections.map(s => s.id).join('|');
 
@@ -74,6 +79,8 @@ export default function NoteReader({ back, crumb, cover, coverNote, meta, title,
                     <Link href={back.href} className="font-semibold">{back.label}</Link>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                    {failed && <span role="alert" className="text-sm text-[var(--accent-danger-text)]">沒有存成功</span>}
+                    {ready && readKey && <ReadToggle label read={reads.has(readKey)} onToggle={() => toggle(readKey)} />}
                     <Segmented label="字級" value={size} onChange={v => { setSize(v); save('note-size', v); }}
                         options={[{ key: 's', label: <span className="text-[12px]">A</span>, name: '小字' }, { key: 'm', label: <span className="text-[15px]">A</span>, name: '標準' },
                             { key: 'l', label: <span className="text-[18px]">A</span>, name: '大字' }]} />
@@ -97,7 +104,7 @@ export default function NoteReader({ back, crumb, cover, coverNote, meta, title,
                     </details>
                 </aside>
 
-                <article className="min-w-0">
+                <article ref={article} className="min-w-0">
                     <header className="reader-heading">
                         <div className="reader-byline"><strong>{crumb}</strong>{meta}</div>
                         <h1>{title}</h1>
@@ -109,6 +116,7 @@ export default function NoteReader({ back, crumb, cover, coverNote, meta, title,
                     {sections.map(s => <section key={s.id} id={s.id} aria-label={s.label} className="note-anchor">{s.body(false)}</section>)}
                 </article>
             </div>
+            {readKey && <Highlighter key={readKey} noteKey={readKey} article={article} />}
         </div>
     );
 }
@@ -193,11 +201,32 @@ export function ChapterCard({ number, title, badge, time, timeHref, onTimeClick,
     );
 }
 
-// 圖表牆：點圖放大，方向鍵換張。images：{ src, caption, time?, href? }
+// 圖說：看圖重點＋本章解讀，格式同 digital_KOL 的筆記頁。早期筆記只有一句圖說，照原樣顯示
+function Reading({ image }) {
+    const { observations: points = [], explanation, caption } = image;
+    if (!points.length || !explanation) return <p className="text-[14px] leading-relaxed">{caption}</p>;
+    const label = 'mb-1 text-[13px] font-semibold text-[var(--accent-cyan-text)]';
+    return (
+        <div className="space-y-3 text-[14px] leading-relaxed">
+            <div>
+                <p className={label}>看圖重點</p>
+                <ul className="list-disc space-y-1 pl-5">{points.map((point, i) => <li key={i}>{point}</li>)}</ul>
+            </div>
+            <div className="rounded-lg bg-[var(--color-surface)] px-3 py-2.5">
+                <p className={label}>本章解讀</p>
+                <p>{explanation}</p>
+            </div>
+        </div>
+    );
+}
+
+// 圖表牆：點圖放大，方向鍵換張；有 embed 的可以在頁內播放那一段。
+// images：{ src, caption, time?, href?, embed?, observations?, explanation? }
 export function Gallery({ images, columns = 3 }) {
     const box = useRef(null);
     const [at, setAt] = useState(null);
-    const open = (i) => { setAt(i); box.current?.showModal(); };
+    const [playing, setPlaying] = useState(false);
+    const open = (i, play) => { setAt(i); setPlaying(play); box.current?.showModal(); };
     const step = (d) => setAt(i => (i + d + images.length) % images.length);
     const shown = at == null ? null : images[at];
     const round = 'grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--color-surface)] text-[var(--color-ink)]';
@@ -205,29 +234,40 @@ export function Gallery({ images, columns = 3 }) {
         <>
             <ul className={`grid gap-4 ${images.length > 1 ? 'sm:grid-cols-2' : ''} ${columns === 3 && images.length > 2 ? 'xl:grid-cols-3' : ''}`}>
                 {images.map((image, i) => (
-                    <li key={image.src} className="min-w-0">
-                        <button type="button" onClick={() => open(i)} aria-label={`放大：${image.caption}`} className="block w-full cursor-zoom-in">
-                            <img src={image.src} alt={image.caption} loading="lazy" className="aspect-video w-full rounded-xl border border-[var(--color-rule)] object-cover" />
+                    <li key={image.src} className={`min-w-0 space-y-3 ${image.embed ? 'rounded-xl border border-[var(--color-rule)] bg-[var(--color-paper-2)] p-4' : ''}`}>
+                        {image.embed && (
+                            <button type="button" onClick={() => open(i, true)} className="flex min-h-[2rem] items-center gap-2 text-[13px] font-semibold text-[var(--accent-cyan-text)] hover:underline">
+                                <Play size={13} fill="currentColor" aria-hidden="true" /><span className="font-mono tabular-nums">{image.time}</span>播放原片
+                            </button>
+                        )}
+                        <button type="button" onClick={() => open(i, false)} aria-label={`放大：${image.caption}`} className="block w-full cursor-zoom-in">
+                            <img src={image.src} alt={image.caption} loading="lazy" className={image.embed ? 'w-full rounded-lg object-contain' : 'aspect-video w-full rounded-xl border border-[var(--color-rule)] object-cover'} />
                         </button>
-                        <p className="mt-2 text-[14px] leading-relaxed">
-                            {image.time && <a href={image.href} target="_blank" rel="noreferrer" className="mr-2 font-mono text-[13px] text-[var(--accent-cyan-text)] hover:underline">{image.time}</a>}
-                            {image.caption}
-                        </p>
+                        <Reading image={image} />
                     </li>
                 ))}
             </ul>
-            <dialog ref={box} aria-label="放大圖片" onClose={() => setAt(null)} onClick={e => { if (e.target === box.current) box.current.close(); }}
+            <dialog ref={box} aria-label={playing ? '播放原片' : '放大圖片'} onClose={() => setAt(null)} onClick={e => { if (e.target === box.current) box.current.close(); }}
                 onKeyDown={e => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); }}
                 className="note-lightbox m-auto w-[min(96vw,80rem)] bg-transparent p-0">
                 {shown && (
                     <div className="space-y-3">
-                        <img src={shown.src} alt={shown.caption} className="max-h-[80dvh] w-full rounded-xl object-contain" />
+                        {playing && shown.embed
+                            ? <iframe key={shown.embed} src={shown.embed} title={`原片 ${shown.time}`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen
+                                referrerPolicy="strict-origin-when-cross-origin" className="aspect-video max-h-[70dvh] w-full rounded-xl border-0 bg-black" />
+                            : <img src={shown.src} alt={shown.caption} className="max-h-[70dvh] w-full rounded-xl object-contain" />}
                         <div className="flex items-center justify-between gap-3">
                             {images.length > 1 && <button type="button" onClick={() => step(-1)} aria-label="上一張" className={round}><ChevronLeft size={20} /></button>}
-                            <p className="min-w-0 flex-1 text-center text-[15px] text-white">{shown.time && <span className="mr-2 font-mono">{shown.time}</span>}{shown.caption}</p>
+                            <p className="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-x-5 text-[15px] text-white">
+                                {shown.embed ? <>
+                                    <button type="button" onClick={() => setPlaying(!playing)} className="min-h-[2.75rem] hover:underline">{playing ? '看截圖' : `播放 ${shown.time}`}</button>
+                                    <a href={shown.href} target="_blank" rel="noreferrer" className="hover:underline">在 YouTube 開啟</a>
+                                </> : shown.caption}
+                            </p>
                             {images.length > 1 && <button type="button" onClick={() => step(1)} aria-label="下一張" className={round}><ChevronRight size={20} /></button>}
                             <button type="button" onClick={() => box.current.close()} aria-label="關閉" className={round}><X size={20} /></button>
                         </div>
+                        {shown.embed && <div className="rounded-xl bg-[var(--color-paper-2)] p-4 text-[var(--color-ink)]"><Reading image={shown} /></div>}
                     </div>
                 )}
             </dialog>
