@@ -20,3 +20,18 @@ def test_note_covers(tmp_path, monkeypatch):
     assert all("content" not in item for item in recent)
     for rows in (recent, digest._load(day)["items"]):
         assert [item["cover_url"] for item in rows] == [url, None, None]
+
+
+def test_rss_covers_accumulate_and_fill_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(digest, "COVERS_PATH", tmp_path / "covers.json")
+    feed = {"url": "https://a.example/p/1", "source": "Market Viewpoint", "source_cover_url": "logo.png"}
+    digest._save_covers([{**feed, "cover_url": "one.png"}])
+    digest._save_covers([{**feed, "url": "https://a.example/p/2", "cover_url": "two.png"}])
+    rows = digest._with_covers([
+        {"url": "https://a.example/p/1?utm=x", "source": "Market Viewpoint", "cover_url": None},
+        {"url": "https://a.example/p/2", "source": "Market Viewpoint", "cover_url": "own.png"},
+        {"url": "https://a.example/p/3", "source": "Market Viewpoint (M觀點)", "cover_url": None},
+        {"url": "", "source": "x.com"},
+    ])
+    assert [r["cover_url"] for r in rows] == ["one.png", "own.png", None, None]
+    assert [r["source_cover_url"] for r in rows] == ["logo.png", "logo.png", "logo.png", None]

@@ -41,6 +41,7 @@ DIGEST_DIR = settings.DATA_DIR / "finance-digest"
 RAW_ARTICLES_DIR = Path.home() / ".yt-digest" / "finance-raw"
 ARTICLE_FEEDS_PATH = settings.PROJECT_ROOT / "backend" / "article_feeds.json"
 RSS_CACHE_PATH = DIGEST_DIR / "rss_catalog.json"
+COVERS_PATH = DIGEST_DIR / "covers.json"
 _RSS_TTL = 900.0  # 15 分鐘快取 RSS 目錄，避免每次開頁都打外部網路
 _TAG_RE = re.compile(r"<[^>]+>")
 _VAULT_SKIP_DIRS = {"Stock Digest", "財報筆記", "_Archive", ".trash", ".obsidian"}
@@ -407,6 +408,46 @@ def _norm_url(url: str) -> str:
     return (url or "").split("?", 1)[0].split("#", 1)[0].rstrip("/").lower()
 
 
+def _load_covers() -> dict[str, dict[str, str]]:
+    """RSS 給的封面：posts＝文章網址 → 該篇封面，sources＝來源名稱 → 該刊物的封面圖。"""
+    try:
+        saved = json.loads(COVERS_PATH.read_text(encoding="utf-8"))
+        return {"posts": dict(saved["posts"]), "sources": dict(saved["sources"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"posts": {}, "sources": {}}
+
+
+def _save_covers(fresh: list[dict]) -> None:
+    """RSS 只留最近 20 篇，所以逐次累積，文章掉出 RSS 之後封面還在。"""
+    covers = _load_covers()
+    before = json.dumps(covers)
+    for item in fresh:
+        if item.get("cover_url"):
+            covers["posts"][_norm_url(item["url"])] = item["cover_url"]
+        if item.get("source_cover_url"):
+            covers["sources"][item["source"]] = item["source_cover_url"]
+    if json.dumps(covers) == before:
+        return
+    tmp = COVERS_PATH.with_suffix(f".{time.monotonic_ns()}.tmp")
+    tmp.write_text(json.dumps(covers, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(COVERS_PATH)
+
+
+def _with_covers(items: list[dict]) -> list[dict]:
+    """筆記內文沒有圖的，補上文章自己的封面；再沒有就由前端退回刊物封面（source_cover_url）。"""
+    covers = _load_covers()
+    out = []
+    for item in items:
+        source = item.get("source") or _source_from_url(item.get("url") or "", "")
+        out.append({
+            **item,
+            "cover_url": item.get("cover_url") or covers["posts"].get(_norm_url(item.get("url") or "")),
+            # 「Market Viewpoint (M觀點)」跟「Market Viewpoint」是同一個刊物
+            "source_cover_url": covers["sources"].get(source) or covers["sources"].get(source.split(" (")[0]),
+        })
+    return out
+
+
 def _parse_feed_one(feed: dict) -> list[dict]:
     name = str(feed.get("name") or "").strip()
     rss = str(feed.get("rss") or "").strip()
@@ -419,6 +460,7 @@ def _parse_feed_one(feed: dict) -> list[dict]:
     except Exception:
         return []
     out: list[dict] = []
+    source_cover = (root.findtext("./channel/image/url") or "").strip()
     for item in root.findall(".//item"):
         link = (item.findtext("link") or "").strip()
         title = html.unescape((item.findtext("title") or "").strip())
@@ -443,6 +485,7 @@ def _parse_feed_one(feed: dict) -> list[dict]:
             "sector": "",
             "url": link,
             "cover_url": cover or None,
+            "source_cover_url": source_cover or None,
             "source": name,
             "tickers": [],
             "tldr": _truncate(desc, 260),
@@ -476,8 +519,12 @@ def _load_rss_catalog() -> list[dict]:
         for batch in pool.map(_parse_feed_one, feeds):
             fresh.extend(batch)
     if fresh:
+        # covers_only 的刊物只借它的封面，不把原文列進筆記庫
+        covers_only = {f.get("name") for f in feeds if f.get("covers_only")}
+        found, fresh = fresh, [i for i in fresh if i["source"] not in covers_only]
         try:
             DIGEST_DIR.mkdir(parents=True, exist_ok=True)
+            _save_covers(found)
             tmp = RSS_CACHE_PATH.with_suffix(f".{time.monotonic_ns()}.tmp")
             tmp.write_text(json.dumps(fresh, ensure_ascii=False), encoding="utf-8")
             tmp.replace(RSS_CACHE_PATH)
@@ -530,6 +577,7 @@ def recent_digests(days: int = Query(7, ge=1, le=3650), include_unnoted: bool = 
             existing.add(norm)
             items.append(extra)
         items.sort(key=lambda n: (n.get("date") or "", int(bool(n.get("has_note")))), reverse=True)
+        items = _with_covers(items)
     return {"days": days, "count": len(items), "items": items}
 
 
