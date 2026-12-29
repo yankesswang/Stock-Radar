@@ -449,3 +449,25 @@ class ChatMessage(Base):
     __table_args__ = (
         Index("idx_chat_messages_session_created", "session_id", "created_at"),
     )
+
+
+class NoteRead(Base):
+    """筆記庫的已讀標記；有列＝已讀，標回未讀就刪列。key 由前端 noteReads.js 產生。"""
+    __tablename__ = "note_reads"
+
+    key     = Column(String, primary_key=True)   # finance:<網址> / video:<id> / podcast:<id>
+    read_at = Column(DateTime, default=datetime.utcnow)
+
+
+class NoteHighlight(Base):
+    """筆記上的螢光筆。位置用「原文＋前後文」記，不記 DOM 路徑，版面改了也找得回來。"""
+    __tablename__ = "note_highlights"
+
+    id         = Column(Integer, primary_key=True)
+    key        = Column(String, nullable=False, index=True)   # 同 NoteRead.key
+    text       = Column(Text, nullable=False)
+    prefix     = Column(String, nullable=False, default="")
+    suffix     = Column(String, nullable=False, default="")
+    start      = Column(Integer, nullable=False)              # 同一句出現多次時，取離這裡最近的
+    color      = Column(String, nullable=False, default="yellow")
+    created_at = Column(DateTime, default=datetime.utcnow)
