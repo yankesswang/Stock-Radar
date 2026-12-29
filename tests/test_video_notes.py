@@ -36,6 +36,18 @@ class VideoNotesTests(unittest.TestCase):
         self.assertEqual({n["video_id"] for n in items}, {"note_0", "note_1", "note_2"})
         self.assertEqual(self.client.get("/api/video-notes/note_3").status_code, 200)
 
+    def test_long_notes_say_which_summary_format_they_have(self):
+        market, points = {"stance": "觀望"}, ["a", "b", "c"]
+        cases = [({"duration_sec": 3000, "market": market, "tldr": {"核心重點": points}}, "old"),
+                 ({"duration_sec": 3000, "tldr": {"核心重點": points * 2}}, "old"),
+                 ({"duration_sec": 3000, "market": market, "tldr": {"核心重點": points * 2}}, "new"),
+                 ({"duration_sec": 3000, "market": market, "tldr": {"核心重點": points, "另一面": "x"}}, "new"),
+                 ({"duration_sec": 1500, "market": market, "tldr": {"核心重點": points}}, None)]
+        for note, expected in cases:
+            self.assertEqual(video_notes.brief_version(note), expected)
+        self._add("some_video", "2026-12-24")
+        self.assertIn("brief_version", self.client.get("/api/video-notes/some_video").json())
+
     def test_empty(self):
         self.assertEqual(self.client.get("/api/video-notes").json(), {"items": []})
 

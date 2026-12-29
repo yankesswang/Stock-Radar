@@ -21,6 +21,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
+from ..brief_version import brief_version
 from ..config import settings
 
 router = APIRouter()
@@ -107,6 +108,7 @@ def list_notes() -> dict:
         "summary": (note.get("tldr") or {}).get("核心主張") or "",
         "images": sum(len(s.get("images") or []) for s in note.get("sections") or []),
         "url": note.get("url") or f"https://www.youtube.com/watch?v={note.get('video_id')}",
+        "brief_version": brief_version(note),
         "has_note": True,
     } for note in _notes()]
     existing = {i["video_id"] for i in noted if i.get("video_id")}
@@ -188,7 +190,8 @@ def stock_notes(ticker: str) -> dict:
 
 @router.get("/{video_id}")
 def get_note(video_id: str) -> dict:
-    return _read(video_id)
+    note = _read(video_id)
+    return {**note, "brief_version": brief_version(note)}
 
 
 @router.get("/{video_id}/images/{name}")

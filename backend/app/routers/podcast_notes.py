@@ -18,6 +18,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
+from ..brief_version import brief_version
 from ..config import settings
 
 router = APIRouter()
@@ -166,6 +167,7 @@ def list_notes() -> dict:
         "tickers": note.get("tickers") or [],
         "summary": (note.get("tldr") or {}).get("核心主張") or "",
         "sections": len(note.get("sections") or []),
+        "brief_version": brief_version(note),
         "has_note": True,
     } for note in _notes()]
     existing = {i["episode_id"] for i in noted if i.get("episode_id")}
@@ -222,4 +224,5 @@ def get_transcript(episode_id: str) -> dict:
 
 @router.get("/{episode_id}")
 def get_note(episode_id: str) -> dict:
-    return _read(episode_id)
+    note = _read(episode_id)
+    return {**note, "brief_version": brief_version(note)}
