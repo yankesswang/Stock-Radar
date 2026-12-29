@@ -431,3 +431,32 @@ def test_polish(raw, clean, summary):
 def test_warnings_go_first():
     out = nc.mark_cautions([{"type": "支持", "text": "數字對得上"}, {"type": "補充", "text": "預估本益比 29.9 倍"}, {"type": "補充", "text": "第四季成長動能可能放緩"}])
     assert [(f["type"], f["text"][:3]) for f in out] == [("存疑", "第四季"), ("補充", "預估本"), ("支持", "數字對")]
+
+
+def test_place_findings_anchors_only_to_body_lines(monkeypatch):
+    body = "## TL;DR\n摘要\n## 一、公司\n![圖](https://example.org)\n- **現金流**：下滑\n## 附：速查\n資料"
+    fs = [{"text": s} for s in ("現金流", "目標價", "其他", "異常")]
+    def answer(system, prompt, limit):
+        assert "摘要" not in prompt and "速查" not in prompt and "example.org" not in prompt
+        assert "1 - **現金流**：下滑" in prompt
+        return {"1": 1, "2": 0, "3": 2, "4": True}
+    monkeypatch.setattr(nc, "ask", answer)
+    nc.place_findings(body, [{"ticker": "MSI", "findings": fs}])
+    assert [f.get("anchor") for f in fs] == ["- **現金流**：下滑", None, None, None]
+
+
+def test_place_findings_model_failure_preserves_appendix(monkeypatch):
+    def fail(*args):
+        raise RuntimeError("offline")
+    monkeypatch.setattr(nc, "ask", fail)
+    fs = [{"text": "補充", "refs": ["F1"]}]
+    nc.place_findings("## 一、公司\n獲利", [{"ticker": "BB", "findings": fs}])
+    assert fs == [{"text": "補充", "refs": ["F1"]}]
+
+
+def test_surprises_without_actuals():
+    """剛上市的公司 Yahoo 只給預估、沒有 epsActual 欄，不能讓整篇查證失敗。"""
+    pd = pytest.importorskip("pandas")
+    p = nc.Pack("ANT")
+    nc._load_surprises(p, pd.DataFrame({"epsEstimate": [1.16]}, index=["2026-09-30"]))
+    assert "surprises" not in p.extra
