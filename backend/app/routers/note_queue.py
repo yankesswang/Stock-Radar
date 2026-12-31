@@ -206,8 +206,16 @@ def _check_batches():
                 message = f"已查證 {row['checked']} 檔" if row["checked"] else "沒有可查證的個股"
             if status == "failed":
                 message = "查證失敗，請查看批次紀錄"
+            stage = meta.get("stage", "個股查證與段落配對")
+            if meta.get("stage") == "Qwen 4 全文重製":
+                if status == "running":
+                    message = row.get("phase") or stage
+                elif status == "done":
+                    message = f"已替換正文，已查證 {row['checked']} 檔" if row["checked"] else "已替換正文，沒有個股查證結果"
+                elif status == "failed":
+                    message = "原文連結失效，待補來源" if row.get("blocked") else "重製未通過，保留舊版待重試"
             yield dict(id=f"gcc-{meta['unit']}-{idx}", href=_article_href(row), source="GCC", channel=row["date"],
-                       title=meta["titles"][row["url"]], status=status, stage="個股查證與段落配對",
+                       title=meta["titles"][row["url"]], status=status, stage=stage,
                        message=message, actions=[], created=meta["created"])
 
 
