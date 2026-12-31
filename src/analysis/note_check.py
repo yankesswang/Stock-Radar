@@ -616,9 +616,9 @@ def _wait_job(job_id: str, max_wait: float = 3 * 3600) -> str:
     raise RuntimeError("排隊太久，已取消這筆工作")
 
 
-def ask(system: str, user: str, max_tokens: int) -> object:
+def ask(system: str, user: str, max_tokens: int, model: str = MODEL) -> object:
     """走 GPU Control Center 的地端模型，回解析好的 JSON。壞掉重試一次。"""
-    body = {"model": MODEL, "stream": True, "temperature": 0.1, "max_tokens": max_tokens, "reasoning_effort": "off",
+    body = {"model": model, "stream": True, "temperature": 0.1, "max_tokens": max_tokens, "reasoning_effort": "off",
             "think": False, "chat_template_kwargs": {"enable_thinking": False}, "source": "stock-radar-notes",
             "timeout_seconds": 1200,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
@@ -1307,6 +1307,31 @@ def place_findings(body: str, tickers: list[dict], log=print) -> None:
             pos = mapping.get(str(i))
             if type(pos) is int and pos in anchors:
                 finding["anchor"] = anchors[pos]
+
+    # A long multi-company prompt can leave an entire ticker unplaced.
+    # Retry against only explicit mentions, keeping the original line IDs.
+    for ticker in tickers:
+        group = ticker.get("findings", [])
+        if not group or any(f.get("anchor") for f in group):
+            continue
+        name = ticker["ticker"]
+        candidates = {n: line for n, line in anchors.items()
+                      if re.search(rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])", line, re.I)}
+        if not candidates:
+            continue
+        prompt = f"公司 {name}。按主題配對。可用地區銷售占比說明區域政策曝險，用財報獲利資料補充獲利討論。無關填 0。\n筆記\n"
+        prompt += "\n".join(f"{n} {line}" for n, line in candidates.items())
+        prompt += "\n補充\n" + "\n".join(f"{i} {f['text']}" for i, f in enumerate(group, 1))
+        try:
+            mapping = ask(PLACE_SYS, prompt, 600)
+        except Exception as exc:
+            log(f"    {name} 段落重配失敗：{exc}")
+            continue
+        if isinstance(mapping, dict):
+            for i, finding in enumerate(group, 1):
+                pos = mapping.get(str(i))
+                if type(pos) is int and pos in candidates:
+                    finding["anchor"] = candidates[pos]
 
 
 def check_note(item: dict, digest_date: str, log=print) -> dict:

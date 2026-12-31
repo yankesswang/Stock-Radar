@@ -460,3 +460,11 @@ def test_surprises_without_actuals():
     p = nc.Pack("ANT")
     nc._load_surprises(p, pd.DataFrame({"epsEstimate": [1.16]}, index=["2026-09-30"]))
     assert "surprises" not in p.extra
+
+
+def test_place_findings_retries_unplaced_company_only(monkeypatch):
+    replies = iter([{"1": 1, "2": 0}, {"1": 2}])
+    monkeypatch.setattr(nc, "ask", lambda *_: next(replies))
+    stocks = [{"ticker": t, "findings": [{"text": t}]} for t in ["AMD", "ASML"]]
+    nc.place_findings("## 一、分析\n- AMD 獲利\n- ASML 銷售", stocks)
+    assert [t["findings"][0]["anchor"] for t in stocks] == ["- AMD 獲利", "- ASML 銷售"]
