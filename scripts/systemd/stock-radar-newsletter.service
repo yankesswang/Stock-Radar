@@ -1,0 +1,10 @@
+[Unit]
+Description=Stock-Radar newsletter (upload to Google Drive, mailed by Apps Script)
+After=network-online.target stock-radar-api.service
+
+[Service]
+Type=oneshot
+# 先算新聞、掃描、持倉；失敗只少那幾段，信照寄
+ExecStartPre=-/usr/bin/timeout 20m %h/.local/bin/uv run --no-sync --project %h/Project/Stock-Radar python %h/Project/Stock-Radar/scripts/newsletter_data.py
+ExecStart=/usr/bin/python3 %h/Project/Stock-Radar/scripts/newsletter.py
+TimeoutStartSec=35min

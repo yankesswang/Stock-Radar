@@ -14,6 +14,8 @@ root so imports and data paths resolve consistently.
 | `uv run python scripts/market_scan.py` | Rank discovery-universe opportunities. |
 | `uv run python scripts/market_news.py` | Build the market and holdings news digest. |
 | `uv run python scripts/daily_manifest.py` | Verify expected daily pipeline outputs. |
+| `newsletter.py` | Upload two daily emails to Google Drive: Stock Radar (market, personal holdings, news, scan, articles, video and podcast notes; it contains holdings, so mail it only to yourself) and Tech Talks (digital_KOL notes); `systemd/stock-radar-newsletter.timer` runs it at 10:30 Taipei and an Apps Script mails them |
+| `newsletter_data.py` | Prepare market news, the opportunity scan and holdings for `newsletter.py`; news curation goes through GCC |
 
 Supporting modules such as `decision_ledger.py`, `exec_state.py`,
 `pipeline_state.py`, `portfolio_risk.py`, `report_guard.py`, `report_meta.py`,
