@@ -83,7 +83,7 @@ function VideoNote({ note }) {
         priced.length > 0 && { id: 'price', label: drawn.length ? '線圖與支撐壓力' : '股價走勢', body: () => (
             <NotePrice tickers={priced} noteDate={note.date} drawn={drawn} />
         ) },
-        charts.length > 0 && { id: 'charts', label: `原片畫面與解讀（${charts.length}）`, body: () => <NoteCard title={`原片畫面與解讀（${charts.length}）`} icon={Images}><Gallery images={charts} /></NoteCard> },
+        charts.length > 0 && { id: 'charts', label: `原片畫面與解讀（${charts.length}）`, body: () => <NoteCard title={`原片畫面與解讀（${charts.length}）`} icon={Images} collapsed><Gallery images={charts} /></NoteCard> },
         note.overview && { id: 'overview', label: '一圖看懂總覽', body: () => (
             <NoteCard title="一圖看懂"><Gallery images={[{ src: `${API}/${note.video_id}/images/${note.overview}`, caption: '整支影片的重點總覽' }]} /></NoteCard>
         ) },

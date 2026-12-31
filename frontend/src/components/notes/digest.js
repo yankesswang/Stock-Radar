@@ -53,7 +53,15 @@ export function parseDigest(content) {
     const at = all.findIndex(c => /^TL;?DR/i.test(c.title));
     const chapters = all.filter((_, i) => i !== at);
     if (intro.trim()) chapters.unshift({ title: '前言', body: intro.trim(), outline: [] });
-    return { source, date, tldr: at >= 0 ? splitTldr(all[at].body) : { lead: '', extras: [] }, chapters };
+    const tldr = at >= 0 ? splitTldr(all[at].body) : { lead: '', extras: [] };
+    // Some older newsletters put all trading instructions under the collapsed TL;DR.
+    const advice = tldr.extras.find(([label]) => label === '操作建議');
+    if (chapters.length && advice && !chapters.some(c => /操作速覽/.test(c.title))
+        && !/^(?:無|沒有|未提供|作者這篇沒有給操作建議)[。.]?$/.test(advice[1])) {
+        chapters.unshift({ title: '操作速覽', body: advice[1], outline: [] });
+        tldr.extras = tldr.extras.filter(entry => entry !== advice);
+    }
+    return { source, date, tldr, chapters };
 }
 
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, '').replace(/\.(substack\.com|com)$/, ''); } catch { return '電子報'; } };
@@ -63,5 +71,5 @@ export const slugOf = (item) => (item.url || '').split(/[?#]/)[0].split('/').fil
 // Older digests sometimes put the trade setup under a longer heading.
 export function priceChapter(chapters) {
     const overview = chapters.findIndex(c => /操作速覽/.test(c.title));
-    return overview >= 0 ? overview : chapters.findIndex(c => /操作建議|操作策略|交易計畫/.test(c.title));
+    return overview >= 0 ? overview : chapters.findIndex(c => /操作建議|操作策略|交易計畫|投資框架/.test(c.title));
 }

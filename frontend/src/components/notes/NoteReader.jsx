@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
-import { ArrowLeft, ChevronLeft, ChevronRight, List, Play, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, FileText, List, Play, X } from 'lucide-react';
 import Markdown from '../Markdown';
 import { Segmented } from './NoteLibrary';
 import ReadToggle from './ReadToggle';
@@ -16,7 +16,7 @@ const load = (key, allowed, fallback) => {
 };
 const save = (key, value) => { try { localStorage.setItem(key, value); } catch { /* 無痕模式存不了就算了 */ } };
 
-/** sections：[{ id, label, time?, chapter?, body: (skim) => node }]，沒有內容的不要放進來 */
+/** sections：[{ id, label, time?, chapter?, onJump?, body: (skim) => node }]，沒有內容的不要放進來。onJump：從目錄點進來時先做的事（例如展開） */
 export default function NoteReader({ back, crumb, cover, coverNote, meta, title, subtitle, chips, sections, readKey }) {
     const { ready, reads, failed, toggle } = useNoteReads();
     const [size, setSize] = useState(() => load('note-size', Object.keys(SIZES), 'm'));
@@ -47,13 +47,16 @@ export default function NoteReader({ back, crumb, cover, coverNote, meta, title,
 
     const jump = (id) => {
         if (mobileIndex.current) mobileIndex.current.open = false;
-        document.getElementById(id)?.scrollIntoView({
+        const target = document.getElementById(id);
+        const folded = target?.querySelector('details.note-fold');
+        if (folded) folded.open = true;     // 從目錄點進收合的段落，就是要看內容
+        target?.scrollIntoView({
             behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
         });
     };
     const item = (s) => (
         <li key={s.id}>
-            <button type="button" aria-current={s.id === active ? 'location' : undefined} onClick={() => jump(s.id)}
+            <button type="button" aria-current={s.id === active ? 'location' : undefined} onClick={() => { s.onJump?.(); jump(s.id); }}
                 className={`flex w-full items-baseline gap-2 whitespace-normal rounded-r-md border-l-2 px-3 py-1.5 text-left text-[13px] leading-snug ${s.id === active
                     ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] font-semibold' : 'border-transparent hover:bg-[var(--color-paper-2)]'}`}>
                 {s.time && <span className="shrink-0 font-mono text-[12px] text-[var(--color-muted)]">{s.time}</span>}
@@ -126,9 +129,21 @@ export const NoteChip = ({ href, children }) => {
     return href ? <Link href={href} className={`${look} font-mono font-semibold hover:underline`}>{children}</Link> : <span className={look}>{children}</span>;
 };
 
-export function NoteCard({ title, icon: Icon, flush, children }) {
+// collapsed：預設收合，點標題才展開
+export function NoteCard({ title, icon: Icon, flush, collapsed, children }) {
+    const shell = 'overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface)]';
+    if (collapsed) return (
+        <details className={`note-fold group ${shell}`}>
+            <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-5 hover:bg-[var(--color-paper-2)] sm:px-7 [&::-webkit-details-marker]:hidden">
+                {Icon && <Icon size={17} aria-hidden="true" className="shrink-0 text-[var(--accent-cyan)]" />}
+                <h2 className="min-w-0 flex-1 text-lg font-bold">{title}</h2>
+                <ChevronDown size={18} aria-hidden="true" className="shrink-0 text-[var(--color-muted)] transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="px-5 pb-5 pt-1 sm:px-7 sm:pb-7">{children}</div>
+        </details>
+    );
     return (
-        <div className="overflow-hidden rounded-2xl border border-[var(--color-rule)] bg-[var(--color-surface)]">
+        <div className={shell}>
             {title && <h2 className="flex items-center gap-2 px-5 pt-5 text-lg font-bold sm:px-7 sm:pt-6">{Icon && <Icon size={17} aria-hidden="true" className="text-[var(--accent-cyan)]" />}{title}</h2>}
             <div className={flush ? 'pt-4' : 'px-5 py-5 sm:px-7 sm:pb-7'}>{children}</div>
         </div>
@@ -182,7 +197,7 @@ export function ChapterCard({ number, title, badge, time, timeHref, onTimeClick,
                                     : 'border-[var(--color-rule)] bg-[var(--color-paper-3)] hover:border-[var(--accent-cyan)] hover:text-[var(--accent-cyan-text)]'
                             }`}
                         >
-                            <Play size={11} fill="currentColor" aria-hidden="true" />{time}
+                            <FileText size={12} aria-hidden="true" />{time}<span className="font-sans">逐字稿</span>
                         </button>
                     ) : (
                         <a href={timeHref} target="_blank" rel="noreferrer" aria-label={`從 ${time} 開始看影片`}

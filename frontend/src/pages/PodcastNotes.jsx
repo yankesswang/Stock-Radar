@@ -153,14 +153,14 @@ function ChapterTranscript({ startTime, endTime, startSec, endSec, transcript, o
     );
 }
 
-function TranscriptCard({ transcript }) {
-    const [open, setOpen] = useState(false);
+function TranscriptCard({ transcript, open, setOpen }) {
+    const { ensure } = transcript;
     const [query, setQuery] = useState('');
     const [copied, setCopied] = useState(false);
 
     useEffect(() => {
-        if (open) transcript.ensure();
-    }, [open, transcript]);
+        if (open) ensure();     // 只在展開時抓；失敗不會自己重抓，收合再展開才重試
+    }, [open, ensure]);
 
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -249,12 +249,20 @@ function PodcastNote({ note }) {
     const missing = note.number_check?.missing || [];
     const transcript = useTranscript(note.episode_id);
     const [openChapters, setOpenChapters] = useState({});
+    const [transcriptOpen, setTranscriptOpen] = useState(false);
     const audioRef = useRef(null);
 
     const toggleChapterTranscript = useCallback((idx) => {
         transcript.ensure();
         setOpenChapters(prev => ({ ...prev, [idx]: !prev[idx] }));
     }, [transcript]);
+
+    // 逐字稿在頁尾，全文載入前頁面不夠長、捲不到定位，所以等內容出來再對齊一次
+    const [jumps, setJumps] = useState(0);
+    const showTranscript = () => { setTranscriptOpen(true); setJumps(n => n + 1); };
+    useEffect(() => {
+        if (jumps) document.getElementById('transcript')?.scrollIntoView({ behavior: 'instant' });
+    }, [jumps, transcript.text]);
 
     const seekAudio = useCallback((sec) => {
         const el = audioRef.current;
@@ -341,7 +349,7 @@ function PodcastNote({ note }) {
             ),
         },
         note.data_table?.length > 0 && { id: 'data', label: '資料與指標', body: () => <NoteCard title="資料與指標" icon={Table2}><Rows rows={note.data_table} /></NoteCard> },
-        { id: 'transcript', label: '完整逐字稿', body: () => <TranscriptCard transcript={transcript} /> },
+        { id: 'transcript', label: '完整逐字稿', onJump: showTranscript, body: () => <TranscriptCard transcript={transcript} open={transcriptOpen} setOpen={setTranscriptOpen} /> },
     ].filter(Boolean);
 
     const dur = formatDuration(note.duration_sec);
@@ -359,6 +367,7 @@ function PodcastNote({ note }) {
                 {dur && <span>{dur}</span>}
                 <span>{note.date}</span>
                 {note.url && <a href={note.url} target="_blank" rel="noreferrer" className={`inline-flex items-center gap-1 ${LINK}`}>節目來源 <ExternalLink size={13} aria-hidden="true" /></a>}
+                <button type="button" onClick={showTranscript} className={`inline-flex cursor-pointer items-center gap-1 ${LINK}`}><FileText size={13} aria-hidden="true" />看逐字稿</button>
             </>}
             chips={[
                 ...(note.tags || []).filter(t => !tickers.includes(t)).map(t => <NoteChip key={t}>{t}</NoteChip>),

@@ -70,3 +70,14 @@ test('price chart prefers the trade overview and falls back to a legacy strategy
     expect(priceChapter(chapters.slice(2))).toBe(-1);
     expect(priceChapter([])).toBe(-1);
 });
+
+test('legacy TL;DR trade bullets appear once above the chart without duplicating an existing overview', () => {
+    const text = '## TL;DR\n- **操作建議**：\n    - **短期**：看財報\n    - **長期**：追蹤租金\n## 五、投資框架\n說明';
+    const note = parseDigest(text);
+    expect(note.chapters[0].title).toBe('操作速覽');
+    expect(note.chapters[0].body).toBe('- **短期**：看財報\n- **長期**：追蹤租金');
+    expect(note.tldr.extras).toEqual([]);
+    expect(priceChapter(note.chapters)).toBe(0);
+    expect(priceChapter(note.chapters.slice(1))).toBe(0);
+    expect(parseDigest(text+'\n## 操作速覽\n原表').chapters).toHaveLength(2);
+});

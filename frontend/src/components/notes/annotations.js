@@ -3,7 +3,7 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 
 const parser = unified().use(remarkParse).use(remarkGfm);
-const normalize = s => s.replace(/[\s*]/g, '');
+const normalize = s => s.replace(/^(>\s*\S+\s+)\*\*>\s*(.*?)\*\*[ \t]*$/, '$1$2').replace(/[\s*]/g, '');
 
 // Cut only after complete Markdown blocks. A table row or a nested bullet
 // belongs to its enclosing table or top-level list item.
