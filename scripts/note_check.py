@@ -15,7 +15,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.analysis.note_check import CHECK_DIR, DIGEST_DIR, SourceDown, check_note, load_check  # noqa: E402
+from src.analysis import note_marks  # noqa: E402
+from src.analysis.note_check import ask, CHECK_DIR, DIGEST_DIR, SourceDown, check_note, load_check  # noqa: E402
 
 WAIT_SECONDS = 300
 
@@ -26,6 +27,7 @@ def main() -> int:
     ap.add_argument("--url", help="只做網址含這段文字的筆記")
     ap.add_argument("--pending", action="store_true", help="近 --days 天還沒查證的")
     ap.add_argument("--days", type=int, default=3)
+    ap.add_argument("--marks-only", action="store_true", help="只畫重點，不查證")
     ap.add_argument("--force", action="store_true", help="已查證過也重做")
     a = ap.parse_args()
     if not a.date and not a.pending:
@@ -42,6 +44,18 @@ def main() -> int:
     files = [DIGEST_DIR / f"{a.date}.json"] if a.date else sorted(
         (p for p in DIGEST_DIR.glob("20??-??-??.json") if p.stem >= since), reverse=True)
     failed, waits = 0, 6
+    for path in files:      # 畫重點一篇只要幾秒，先全部做完再查證
+        for item in json.loads(path.read_text(encoding="utf-8")).get("items") or []:
+            if a.url and a.url not in (item.get("url") or ""):
+                continue
+            try:
+                if (count := note_marks.mark_article(item, ask, force=a.force)) is not None:
+                    print(f"[畫重點] {item.get('title', '')[:50]}：{count} 處", flush=True)
+            except Exception as e:      # 沒寫檔，下一輪會再試
+                failed += 1
+                print(f"[畫重點] 失敗，下次再試：{type(e).__name__}: {e}", flush=True)
+    if a.marks_only:
+        return 1 if failed else 0
     for path in files:
         for item in json.loads(path.read_text(encoding="utf-8")).get("items") or []:
             if (a.url and a.url not in (item.get("url") or "")) or (not a.force and load_check(item)):

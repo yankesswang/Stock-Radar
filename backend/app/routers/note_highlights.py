@@ -4,17 +4,23 @@
   POST   /api/note-highlights        — 新增；存原文與前後文，前端靠它找回位置
   PATCH  /api/note-highlights/{id}   — 換顏色
   DELETE /api/note-highlights/{id}   — 移除
+
+自動畫的重點跟著筆記檔走（src/analysis/note_marks.py），開筆記時收進來；移除過的不會再出現。
 """
+import threading
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from src.analysis import note_marks
+
 from ..database import get_db
 from ..models import NoteHighlight
 
 router = APIRouter()
+_sync_lock = threading.Lock()
 
 Color = Literal["yellow", "green", "pink"]
 
@@ -38,14 +44,33 @@ def _dump(row: NoteHighlight) -> dict:
 
 def _find(highlight_id: int, db: Session) -> NoteHighlight:
     row = db.get(NoteHighlight, highlight_id)
-    if row is None:
+    if row is None or row.auto == 2:
         raise HTTPException(404, "找不到這個標記")
     return row
 
 
+def _sync(key: str, db: Session) -> None:
+    """讓自動畫的重點和筆記檔一致。自己畫的不動；移除過的留著一列，才不會又加回來。"""
+    wanted = note_marks.stored(key)
+    if wanted is None:
+        return
+    with _sync_lock:
+        rows = db.query(NoteHighlight).filter(NoteHighlight.key == key).all()
+        texts = {mark["text"] for mark in wanted}
+        for row in rows:
+            if row.auto and row.text not in texts:
+                db.delete(row)
+        kept = [row.text for row in rows if not row.auto or row.text in texts]
+        for mark in wanted:
+            if not any(mark["text"] in text or text in mark["text"] for text in kept):
+                db.add(NoteHighlight(key=key, text=mark["text"], start=0, color=mark["color"], auto=1))
+        db.commit()
+
+
 @router.get("")
 def list_highlights(key: str, db: Session = Depends(get_db)) -> dict:
-    rows = db.query(NoteHighlight).filter(NoteHighlight.key == key).order_by(NoteHighlight.id)
+    _sync(key, db)
+    rows = db.query(NoteHighlight).filter(NoteHighlight.key == key, NoteHighlight.auto != 2).order_by(NoteHighlight.id)
     return {"items": [_dump(row) for row in rows]}
 
 
@@ -67,5 +92,9 @@ def recolor(highlight_id: int, body: Recolor, db: Session = Depends(get_db)) -> 
 
 @router.delete("/{highlight_id}", status_code=204)
 def remove(highlight_id: int, db: Session = Depends(get_db)) -> None:
-    db.delete(_find(highlight_id, db))
+    row = _find(highlight_id, db)
+    if row.auto:
+        row.auto = 2
+    else:
+        db.delete(row)
     db.commit()

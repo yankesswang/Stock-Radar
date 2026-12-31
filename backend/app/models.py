@@ -470,4 +470,5 @@ class NoteHighlight(Base):
     suffix     = Column(String, nullable=False, default="")
     start      = Column(Integer, nullable=False)              # 同一句出現多次時，取離這裡最近的
     color      = Column(String, nullable=False, default="yellow")
+    auto       = Column(Integer, nullable=False, default=0, server_default="0")   # 0 自己畫的、1 自動畫的、2 自動畫但已被移除
     created_at = Column(DateTime, default=datetime.utcnow)
