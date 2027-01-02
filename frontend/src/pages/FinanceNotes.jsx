@@ -6,6 +6,7 @@ import Markdown from '../components/Markdown';
 import { annotate } from '../components/notes/annotations';
 import NoteInsight, { ParagraphInsight } from '../components/NoteInsight';
 import NotePrice from '../components/NotePrice';
+import { TradeBoard } from '../components/TradeData';
 import NoteCover from '../components/notes/NoteCover';
 import { financeReadKey } from '../components/notes/noteReads';
 import NoteLibrary, { LibraryHead } from '../components/notes/NoteLibrary';
@@ -88,12 +89,14 @@ function DigestNote({ item, date }) {
             id: `ch-${i + 1}`, label: c.title, chapter: true,
             body: () => (
                 <ChapterCard number={i + 1} title={c.title} tickers={tickers}>
+                    <TradeBoard tickers={priceAt === i ? tickers : []} since={written}>
                     {parts[i].map(({ text, notes }, j) => (
                         <Fragment key={j}>
                             <Markdown tickers={tickers}>{text}</Markdown>
                             {notes.map(data => <ParagraphInsight key={data.ticker} data={data} date={checked} />)}
                         </Fragment>
                     ))}
+                    </TradeBoard>
                     {price && priceAt === i && <div id="price" className="mt-5 min-w-0">{price}</div>}
                 </ChapterCard>
             ),

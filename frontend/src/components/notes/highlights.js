@@ -5,7 +5,7 @@ export const MAX_LENGTH = 5000;
 /** 攤平 root 底下的文字；按鈕與圖表裡的字會變動，不算內文 */
 export function flatten(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-        acceptNode: n => (n.parentElement.closest('button, svg, style, script') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+        acceptNode: n => (n.parentElement.closest('button, svg, style, script, [data-live]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
     });
     const nodes = [];
     let text = '';

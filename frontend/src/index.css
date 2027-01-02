@@ -1098,6 +1098,42 @@
 .md-prose tbody tr:nth-child(even) { background: rgba(148, 163, 184, 0.06); }
 .md-prose tbody tr:last-child td { border-bottom: 0; }
 
+/* 操作速覽：依方向分組、一檔一張卡片（tradeList.js） */
+.md-prose .trade-list { --side: var(--color-accent); margin: 1.1rem 0; font-size: 0.9375rem; line-height: 1.65; container-type: inline-size; }
+.md-prose .trade-long { --side: var(--color-positive); }
+.md-prose .trade-avoid { --side: var(--color-negative); }
+.md-prose .trade-head { margin: 0 0 -1.4rem; color: var(--color-muted); font-size: 0.8125rem; text-align: right; }
+.md-prose .trade-group + .trade-group { margin-top: 1.75rem; }
+.md-prose .trade-side { margin: 0 0 0.6rem; }
+.md-prose .trade-side-name { color: var(--side); font-size: 1.0625rem; }
+.md-prose .trade-list ul.trade-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.md-prose .trade-list ul.trade-items > li.trade-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+}
+.md-prose .trade-list ul.trade-items > li.trade-item::before { content: none; }
+.md-prose .trade-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; margin-bottom: 0.15rem; }
+.md-prose .trade-list .trade-item .trade-name .md-ticker,
+.md-prose .trade-label { padding: 0; background: none; color: var(--accent-cyan-text); font-family: inherit; font-size: 1.125rem; font-weight: 700; }
+.md-prose .trade-span { color: var(--color-muted); font-size: 0.8125rem; }
+.md-prose .trade-quote { margin-left: auto; color: var(--color-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.md-prose .trade-quote small { margin-left: 0.35rem; font-size: 0.8125rem; font-weight: 500; }
+.md-prose .trade-line { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); color: var(--color-ink-2); font-weight: 500; }
+.md-prose .trade-key { font-weight: 600; }
+.md-prose .trade-entry .trade-key { color: var(--side); }
+.md-prose .trade-target .trade-key { color: var(--accent-cyan-text); }
+.md-prose .trade-stop .trade-key { color: var(--color-negative); }
+.md-prose .trade-why { color: var(--color-muted); font-size: 0.875rem; }
+.md-prose .trade-facts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.75rem; margin-top: auto; padding-top: 0.35rem; color: var(--color-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.md-prose .trade-facts b { color: var(--color-ink-2); font-weight: 600; }
+@container (max-width: 36rem) { .md-prose .trade-list ul.trade-items { grid-template-columns: minmax(0, 1fr); } }
+
 /* 數字：報告裡真正要掃的東西（價位／百分比／金額） */
 .md-prose .md-num {
   font-family: var(--font-mono-family);

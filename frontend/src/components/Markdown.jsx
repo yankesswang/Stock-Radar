@@ -4,6 +4,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkCjkFriendly from 'remark-cjk-friendly';
 import { clean, headingId } from './markdownText';
+import rehypeTradeList from './tradeList';
+import { TradeFacts, TradeHead, TradeQuote } from './TradeData';
 
 // 防止單一筆內容 render 失敗就讓整頁白屏（App 無全域 error boundary）
 class MarkdownBoundary extends Component {
@@ -279,11 +281,19 @@ function buildComponents(tickers, markHeld, quotes) {
       );
     },
     h4: ({ children }) => <h4 id={headingId(textOf(children))}>{children}</h4>,
-    strong: ({ children }) => <Strong tickers={tickers}>{children}</Strong>,
+    strong: ({ className, children }) => (/^trade-/.test(className || '')
+      ? <strong className={className}>{children}</strong>
+      : <Strong tickers={tickers}>{children}</Strong>),
     span: ({ className, children }) => {
       if (className !== 'md-ticker-ref') return <span className={className}>{children}</span>;
       const t = textOf(children);
       return <Link href={`/stock/${encodeURIComponent(t)}`} className="md-ticker">{t}</Link>;
+    },
+    div: ({ node: _NODE, children, ...props }) => {
+      if (props.className === 'trade-head') return <TradeHead />;
+      if (props.className === 'trade-quote') return <TradeQuote ticker={props['data-ticker']} />;
+      if (props.className === 'trade-facts') return <TradeFacts ticker={props['data-ticker']} />;
+      return <div {...props}>{children}</div>;
     },
     a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
     // react-markdown v10 移除了 inline prop → 改用「有換行或 language- 才算區塊」判斷
@@ -302,7 +312,7 @@ function buildComponents(tickers, markHeld, quotes) {
 // singleTilde 關掉：同一行有兩個「190~195」時，GFM 會把中間整段當刪除線、吃掉 ~，
 // 數字區間就變成「190195」。真的要刪除線仍可寫 ~~這樣~~。
 const REMARK = [[remarkGfm, { singleTilde: false }], remarkCjkFriendly];
-const REHYPE = [rehypeReportText];
+const REHYPE = [rehypeTradeList, rehypeReportText];
 
 /**
  * 報告用的 markdown 排版。

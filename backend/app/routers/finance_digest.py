@@ -34,6 +34,7 @@ from src.analysis.note_check import load_check, note_tickers
 from src.quotes import get_daily
 
 from ..config import settings
+from .earnings import _fetch_earnings, _load_registry
 
 router = APIRouter()
 
@@ -342,6 +343,50 @@ def note_prices(ticker: str) -> dict:
     tmp.write_text(json.dumps(out), encoding="utf-8")
     tmp.replace(path)
     return out
+
+
+_earnings_cache: dict[str, tuple[float, str | None]] = {}
+
+
+def _next_earnings(ticker: str, reported: str | None, stored: str | None) -> str | None:
+    hit = _earnings_cache.get(ticker)
+    if hit and time.time() - hit[0] < 6 * 3600:
+        return hit[1]
+    try:
+        events = _fetch_earnings(ticker, ticker, reported, stored) or []
+    except Exception:
+        return None             # 暫時抓不到不快取，下次再試
+    day = min((e["date"] for e in events if e.get("status") == "upcoming"), default=None)
+    _earnings_cache[ticker] = (time.time(), day)
+    return day
+
+
+@router.get("/board")
+def note_board(tickers: str = Query(..., description="逗號分隔"), since: str = Query("", description="發文日 YYYY-MM-DD")) -> dict:
+    """「操作速覽」每檔旁邊的市場數據。收盤價跟走勢圖同一份日 K，兩邊數字才對得起來；抓不到的那檔不回。"""
+    wanted = list(dict.fromkeys(t.strip().upper() for t in tickers.split(",") if _TICKER_RE.match(t.strip().upper())))[:40]
+    reported, stored = _load_registry()
+
+    def one(t: str) -> dict | None:
+        try:
+            bars = note_prices(t)["bars"]
+        except HTTPException:
+            return None
+        last = bars[-1]
+        pct = lambda base: round((last["close"] / base - 1) * 100, 1)   # noqa: E731
+        # 發文日當天或之前最近一個收盤；之後還沒有新的交易日就不算
+        base = next((b for b in reversed(bars) if b["time"] <= since), None) if since else None
+        return {
+            "price": round(last["close"], 2), "as_of": last["time"],
+            "change": pct(bars[-2]["close"]) if len(bars) > 1 else None,
+            "since": pct(base["close"]) if base and base is not last else None,
+            "from_high": pct(max(b["high"] for b in bars)),
+            "earnings": _next_earnings(t, reported.get(t), stored.get(t)),
+        }
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        rows = dict(zip(wanted, pool.map(one, wanted)))
+    return {"items": {t: r for t, r in rows.items() if r}}
 
 
 @router.get("/by-ticker")
