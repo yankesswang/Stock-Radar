@@ -608,9 +608,16 @@ def recent_digests(days: int = Query(7, ge=1, le=3650), include_unnoted: bool = 
         cutoff = date_cls.today() - timedelta(days=max(1, min(int(days or 7), 3650)))
         existing = {_norm_url(i["url"]) for i in items if i.get("url")}
         vault_items, _ = _load_vault_articles()
-        for extra in [*vault_items, *_raw_articles(existing, cutoff), *_load_rss_catalog()]:
+        rss_items = _load_rss_catalog()
+        raw_items = _raw_articles(existing, cutoff)
+        drafts = {id(i) for i in raw_items}
+        real = {(i.get("date"), _norm_url(i.get("url") or "")) for i in [*vault_items, *rss_items]}
+        for extra in [*vault_items, *raw_items, *rss_items]:
             norm = _norm_url(extra.get("url") or "")
             if not norm or norm in existing:
+                continue
+            # 模型寫的草稿有時把網址抄短了（/p/m362ne），同一天有更長的真網址就是同一篇
+            if id(extra) in drafts and any(d == extra.get("date") and u.startswith(norm) for d, u in real):
                 continue
             d = extra.get("date") or ""
             if d:

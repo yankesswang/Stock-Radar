@@ -25,3 +25,15 @@ def test_board(monkeypatch):
     assert set(items) == {"LMT", "STN"}
     # 發文後還沒有新的交易日
     assert fd.note_board(tickers="LMT", since="2027-01-05")["items"]["LMT"]["since"] is None
+
+
+def test_a_draft_with_a_cut_short_url_is_not_listed_as_a_new_article(monkeypatch, tmp_path):
+    site = "https://mviewpoint.substack.com/p/"
+    for name, url, day in (("cut", "m362neoc", "2026-12-18"), ("other-day", "m36", "2026-12-17"), ("new", "m370", "2026-12-18")):
+        (tmp_path / f"{name}.md").write_text(f'---\ntitle: "{name}"\ndate: "{day}"\nurl: "{site}{url}"\n---\n', encoding="utf-8")
+    monkeypatch.setattr(fd, "RAW_ARTICLES_DIR", tmp_path)
+    monkeypatch.setattr(fd, "load_recent_items", lambda *_: [])
+    monkeypatch.setattr(fd, "_load_rss_catalog", lambda: [])
+    monkeypatch.setattr(fd, "_load_vault_articles", lambda: ([{"date": "2026-12-18", "title": "real", "url": site + "m362neocloud-openai-agent"}], {}))
+    titles = {i["title"] for i in fd.recent_digests(days=3650, include_unnoted=True)["items"]}
+    assert titles == {"real", "other-day", "new"}

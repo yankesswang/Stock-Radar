@@ -1846,6 +1846,8 @@ table {
 .note-reader .md-prose { font-size: var(--note-size, 16.5px); line-height: 1.85; }
 .note-reader .md-prose > :first-child { margin-top: 0; }
 .note-reader .md-prose > :last-child { margin-bottom: 0; }
+/* 小標題底下的內容往內縮一層，看得出屬於哪個小標 */
+.note-reader .md-prose > h3 ~ :not(h1, h2, h3) { margin-left: clamp(0.75rem, 2.5vw, 1.5rem); }
 .note-reader .md-prose ul { list-style: none; padding-left: 1.15rem; }
 .note-reader .md-prose ul > li { position: relative; margin: 0.6em 0; padding-left: 0; }
 .note-reader .md-prose ul > li::before {
